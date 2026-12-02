@@ -98,13 +98,40 @@ func TestCDPBrowserIsolationAndCleanupOffline(t *testing.T) {
 		t.Fatal("CDP collector did not reach setup", err)
 	}
 	session.Close()
+	// Resolution has its own network/cache/media-blocking initialization. Test
+	// that path over CDP too; a successful collector connection is not enough.
+	var resolverContext cdp.BrowserContextID
+	_, err = resolvePost(ctx, cfg, Cookies{AuthToken: "resolver-cdp", CSRF: "synthetic"}, "https://x.com/alice/status/123", func(browser context.Context) error {
+		resolverContext = chromedp.FromContext(browser).BrowserContextID
+		if resolverContext == "" || resolverContext == owned {
+			t.Error("resolver did not create a separate CDP context")
+		}
+		if err := chromedp.Do(browser, chromedp.Func(func(c context.Context, tgt *chromedp.Target) error {
+			got, err := cdp.Call(c, tgt, network.GetCookies, network.GetCookiesParams{URLs: []string{"https://x.com/"}})
+			if err != nil {
+				return err
+			}
+			for _, cookie := range got.Cookies {
+				if cookie.Name == "auth_token" && cookie.Value == "resolver-cdp" {
+					return nil
+				}
+			}
+			return errors.New("resolver did not import saved cookies")
+		})); err != nil {
+			return err
+		}
+		return stop
+	})
+	if !errors.Is(err, stop) {
+		t.Fatal("CDP resolver failed during initialization", err)
+	}
 	if err = chromedp.Do(owner, chromedp.Func(func(c context.Context, _ *chromedp.Target) error {
 		contexts, e := cdp.Call(c, chromedp.FromContext(owner).Browser, target.GetBrowserContexts, cdp.Empty{})
 		if e != nil {
 			return e
 		}
 		for _, id := range contexts.BrowserContextIDs {
-			if id == owned {
+			if id == owned || id == resolverContext {
 				t.Error("XM context leaked")
 			}
 		}

@@ -3,9 +3,11 @@ package archive
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync/atomic"
 	"time"
 
+	"github.com/chromedp/cdproto"
 	"github.com/chromedp/cdproto/cdp"
 	"github.com/chromedp/cdproto/network"
 	"github.com/chromedp/chromedp"
@@ -32,20 +34,20 @@ func resolvePost(parent context.Context, cfg Config, cookies Cookies, link strin
 	err = chromedp.Do(browser, chromedp.Func(func(c context.Context, t *chromedp.Target) error {
 		total, resource := int64(32<<20), int64(20<<20)
 		if _, err := cdp.Call(c, t, network.Enable, network.EnableParams{MaxTotalBufferSize: &total, MaxResourceBufferSize: &resource}); err != nil {
-			return err
+			return resolverSetupFailure("启用网络监听", err)
 		}
 		if _, err := cdp.Call(c, t, network.SetCacheDisabled, network.SetCacheDisabledParams{CacheDisabled: true}); err != nil {
-			return err
+			return resolverSetupFailure("禁用浏览器缓存", err)
 		}
 		// The resolver only reads metadata. Do not download media into Chrome's
 		// cache while visiting the post; previews are loaded by the user's browser.
-		if _, err := cdp.Call(c, t, network.SetBlockedURLs, network.SetBlockedURLsParams{URLPatterns: []*network.BlockPattern{{URLPattern: "https://pbs.twimg.com/*", Block: true}, {URLPattern: "https://video.twimg.com/*", Block: true}, {URLPattern: "https://video-s.twimg.com/*", Block: true}}}); err != nil {
-			return err
+		if err := blockResolverMedia(c, t); err != nil {
+			return resolverSetupFailure("阻止媒体下载", err)
 		}
 		for _, v := range []struct{ name, value string }{{"auth_token", cookies.AuthToken}, {"ct0", cookies.CSRF}} {
 			secure, httpOnly := true, v.name == "auth_token"
 			if _, err := cdp.Call(c, t, network.SetCookie, network.SetCookieParams{Name: v.name, Value: v.value, Domain: ".x.com", Path: "/", Secure: &secure, HTTPOnly: &httpOnly}); err != nil {
-				return err
+				return resolverSetupFailure("设置 X 登录 Cookie", err)
 			}
 		}
 		return nil
@@ -54,7 +56,10 @@ func resolvePost(parent context.Context, cfg Config, cookies Cookies, link strin
 		if ctx.Err() != nil {
 			return ResolvedPost{}, ctx.Err()
 		}
-		return ResolvedPost{}, errors.New(browserStartError(cfg))
+		if FailureKind(err) == "browser_setup" {
+			return ResolvedPost{}, err
+		}
+		return ResolvedPost{}, fmt.Errorf("%s：%s", browserStartError(cfg), browserConnectionReason(err))
 	}
 	if setup != nil {
 		if err := setup(browser); err != nil {
@@ -153,4 +158,35 @@ func resolvePost(parent context.Context, cfg Config, cookies Cookies, link strin
 			}
 		}
 	}
+}
+
+// Older Chrome requires the legacy `urls` parameter; newer versions use
+// `urlPatterns`. Retry only a parameter-schema error, never connection errors.
+// Both paths must successfully block downloads before navigating to X.
+func blockResolverMedia(ctx context.Context, session cdp.Session) error {
+	urls := []string{"https://pbs.twimg.com/*", "https://video.twimg.com/*", "https://video-s.twimg.com/*"}
+	patterns := make([]*network.BlockPattern, 0, len(urls))
+	for _, url := range urls {
+		patterns = append(patterns, &network.BlockPattern{URLPattern: url, Block: true})
+	}
+	_, err := cdp.Call(ctx, session, network.SetBlockedURLs, network.SetBlockedURLsParams{URLPatterns: patterns})
+	var protocolErr *cdproto.Error
+	if !errors.As(err, &protocolErr) || protocolErr.Code != -32602 {
+		return err
+	}
+	// The generated current protocol no longer exposes the legacy field.
+	type legacyParams struct {
+		URLs []string `json:"urls"`
+	}
+	_, err = cdp.Call(ctx, session, cdp.Command[legacyParams, cdp.Empty]{Method: network.CommandSetBlockedURLs}, legacyParams{URLs: urls})
+	return err
+}
+
+func resolverSetupFailure(step string, err error) error {
+	reason := browserConnectionReason(err)
+	var protocolErr *cdproto.Error
+	if errors.As(err, &protocolErr) {
+		reason = fmt.Sprintf("CDP 指令被拒绝（错误码 %d），请检查浏览器版本及协议兼容性", protocolErr.Code)
+	}
+	return fail("browser_setup", "解析浏览器初始化失败（"+step+"）："+reason)
 }
