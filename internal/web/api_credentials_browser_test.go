@@ -55,7 +55,7 @@ func TestAPICredentialsBrowser(t *testing.T) {
 		t.Fatal("docs guide missing")
 	}
 	eval(`(()=>{$('credential-new').click();$('credential-name').value='Integration';$('credential-accounts').value='alice';return true})()`)
-	if !eval(`document.querySelectorAll('[data-api-scope]').length===14 && document.querySelectorAll('.credential-scope-group').length===3 && !document.querySelector('[data-api-scope="accounts:write"]')`) {
+	if !eval(`document.querySelectorAll('[data-api-scope]').length===15 && document.querySelectorAll('.credential-scope-group').length===4 && !document.querySelector('[data-api-scope="accounts:write"]')`) {
 		t.Fatal("granular scope editor missing")
 	}
 	for _, theme := range []string{"light", "dark"} {
@@ -96,10 +96,35 @@ func TestAPICredentialsBrowser(t *testing.T) {
 	wait(`!$('credential-action-confirm').disabled`)
 	eval(`(()=>{document.querySelector('[data-credential-action="revoke"]').click();$('credential-action-confirm').click();return true})()`)
 	wait(`$('credential-list').textContent.includes('已撤销') && !document.querySelector('[data-credential-action="rotate"]')`)
+	// Resolver-only credentials do not require an archive account, but mixed grants do.
+	eval(`(()=>{$('credential-new').click();$('credential-name').value='Media parser';for(const el of document.querySelectorAll('[data-api-scope]'))el.checked=false;$('credential-scope-media-resolve').click();return true})()`)
+	if !eval(`!$('credential-accounts').required && !$('credential-all-accounts').checked && $('credential-scopes').textContent.includes('不受归档账号范围限制')`) {
+		t.Fatal("resolver grant account boundary missing")
+	}
+	eval(`(()=>{$('credential-scope-accounts-read').click();return true})()`)
+	if !eval(`$('credential-accounts').required`) {
+		t.Fatal("mixed grants no longer require accounts")
+	}
+	eval(`(()=>{$('credential-scope-accounts-read').click();document.querySelector('#credential-form button[type="submit"]').click();return true})()`)
+	wait(`$('credential-secret-dialog').open`)
+	eval(`(()=>{document.querySelector('[data-close="credential-secret-dialog"]').click();return true})()`)
+	wait(`apiCredentials.some(c=>c.name==='Media parser' && c.scopes.length===1 && c.scopes[0]==='media:resolve' && !c.all_accounts && c.accounts.length===0)`)
+	eval(`(()=>{document.querySelector('[data-credential-edit]').click();return true})()`)
+	if !eval(`$('credential-scope-media-resolve').checked && !$('credential-accounts').required`) {
+		t.Fatal("resolver grant did not survive editing")
+	}
+	for _, width := range []int64{1280, 390} {
+		if err := chromedp.Do(browser, chromedp.EmulateViewport(width, 900)); err != nil {
+			t.Fatal(err)
+		}
+		if !eval(`document.documentElement.scrollWidth<=innerWidth`) {
+			t.Fatal("resolver credential layout overflow", width)
+		}
+	}
 	if err := chromedp.Do(browser, chromedp.Navigate(server.URL+"/docs/api")); err != nil {
 		t.Fatal(err)
 	}
-	wait(`document.querySelectorAll('#api-reference>details').length>10 && document.querySelectorAll('#api-scope-reference tr').length===14`)
+	wait(`document.querySelectorAll('#api-reference>details').length>10 && document.querySelector('#resolve').textContent.includes('media:resolve') && document.querySelectorAll('#api-scope-reference tr').length===15`)
 	if !eval(`document.querySelector('a[href="/#settings/credentials"]')!==null && !document.body.textContent.includes(window.testFirstSecret||'xm_secret_placeholder')`) {
 		t.Fatal("docs link or privacy issue")
 	}

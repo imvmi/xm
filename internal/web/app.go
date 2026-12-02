@@ -43,6 +43,8 @@ type App struct {
 	notifier           *Notifier
 	refreshIdentity    func(context.Context, archive.Config, archive.Cookies, archive.TargetIdentity, []string, string) (archive.Profile, error)
 	checkChrome        func(context.Context, archive.Config, *archive.Cookies) (archive.ChromeInfo, error)
+	resolvePost        func(context.Context, archive.Config, archive.Cookies, string) (archive.ResolvedPost, error)
+	resolving          atomic.Bool
 	cacheLockMu        sync.Mutex
 	cacheLocks         map[string]*cacheEntryLock
 	cachePruneMu       sync.Mutex
@@ -298,6 +300,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /api/monitors/{username}/reset-progress", a.resetProgress)
 	mux.HandleFunc("POST /api/monitors/{username}/identity", a.updateMonitorIdentity)
 	mux.HandleFunc("GET /api/posts", readTimeout(postReadTimeout, a.posts))
+	mux.HandleFunc("POST /api/resolve", a.resolveMedia)
 	mux.HandleFunc("GET /api/posts/{post}", readTimeout(postReadTimeout, a.postDetail))
 	mux.HandleFunc("GET /api/posts/{post}/context", readTimeout(postReadTimeout, a.replyContext))
 	mux.HandleFunc("GET /api/posts/{post}/replies", readTimeout(postReadTimeout, a.postReplies))
@@ -360,7 +363,7 @@ func (a *App) Handler() http.Handler {
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Frame-Options", "DENY")
 		w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: https://pbs.twimg.com; media-src 'self' https://video.twimg.com https://video-s.twimg.com; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'")
 		if strings.HasPrefix(r.URL.Path, "/api/v1/") {
 			external.ServeHTTP(w, r)
 			return

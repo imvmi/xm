@@ -119,7 +119,8 @@ func (a *App) validateCredential(in *apiCredentialInput) error {
 	if in.ExpiresAt < 0 || (in.ExpiresAt != 0 && in.ExpiresAt <= time.Now().Unix()) {
 		return errors.New("有效期必须晚于当前时间，或设为永不过期")
 	}
-	if len(in.Accounts) > 100 || (!in.AllAccounts && len(in.Accounts) == 0) {
+	resolveOnly := len(in.Scopes) == 1 && in.Scopes[0] == "media:resolve"
+	if len(in.Accounts) > 100 || (!resolveOnly && !in.AllAccounts && len(in.Accounts) == 0) {
 		return errors.New("请指定 1～100 个授权账号，或明确允许全部账号")
 	}
 	accounts := []string{}

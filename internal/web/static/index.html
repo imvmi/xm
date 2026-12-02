@@ -17,6 +17,7 @@
 <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8" cy="8" r="1.5"/><path d="m3 17 6-6 4 4 3-3 5 5"/></symbol>
 <symbol id="i-bookmark" viewBox="0 0 24 24"><path d="M6 3h12v18l-6-4-6 4z"/></symbol>
 <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1 8M20 4v6h-6"/></symbol>
+<symbol id="i-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l2-2"/></symbol>
 <symbol id="i-exit" viewBox="0 0 24 24"><path d="M9 4H4v16h5m6-13 5 5-5 5m-7-5h12"/></symbol>
 </defs></svg>
 <section id="login-view" class="login-view">
@@ -47,10 +48,25 @@
       <section id="view-home" class="view">
         <div class="profile-layout">
           <div class="profile-feed" id="home-feed">
-            <header class="profile-top" data-timeline-top><button id="post-detail-back" class="icon-button" type="button" aria-label="返回上一页" hidden>←</button><div><h1><button id="home-feed-title" class="timeline-top-button" type="button" aria-label="主时间线，返回顶部" title="返回顶部">主时间线</button></h1><span id="home-timeline-description" class="muted">已开启首页显示的账号 · 按发布时间倒序</span></div><button id="refresh-home" class="icon-button" aria-label="刷新主时间线"><svg><use href="#i-refresh"/></svg></button></header>
+            <header class="profile-top" data-timeline-top><button id="post-detail-back" class="icon-button" type="button" aria-label="返回上一页" hidden>←</button><div><h1><button id="home-feed-title" class="timeline-top-button" type="button" aria-label="主时间线，返回顶部" title="返回顶部">主时间线</button></h1><span id="home-timeline-description" class="muted">已开启首页显示的账号 · 按发布时间倒序</span></div><a id="open-resolve" class="icon-button" href="#resolve" aria-label="解析推文链接" title="解析推文链接"><svg aria-hidden="true"><use href="#i-link"/></svg></a></header>
             <div class="timeline-tabs" role="tablist" aria-label="主时间线类型"><button id="home-tab-all" type="button" role="tab" aria-controls="timeline-panel" aria-selected="true" class="selected">全部</button><button id="home-tab-following" type="button" role="tab" aria-controls="timeline-panel" aria-selected="false" tabindex="-1">关注</button><button id="home-tab-bookmarks" type="button" role="tab" aria-controls="timeline-panel" aria-selected="false" tabindex="-1">收藏</button></div>
           </div>
           <aside class="profile-aside"><div class="profile-info"><h2>你的动态时间线</h2><p>汇集已开启首页显示的账号动态。可在「账号」中调整；隐藏不影响采集与归档。引用内容随原推文展示。</p><a href="#accounts" class="button secondary wide">浏览账号归档</a></div></aside>
+        </div>
+      </section>
+      <section id="view-resolve" class="view" hidden>
+        <div class="resolve-page">
+          <a href="#home" class="resolve-back">← 返回首页</a>
+          <header class="resolve-heading"><div><h1>链接解析</h1><p>输入一条 X 推文链接，获取图片、视频和动图的媒体直链。</p></div><span class="resolve-privacy">仅解析 · 不归档</span></header>
+          <form id="resolve-form" class="resolve-input-panel">
+            <label for="resolve-url">推文链接</label>
+            <div class="resolve-input-row"><input id="resolve-url" type="url" required maxlength="2048" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://x.com/username/status/…" aria-describedby="resolve-help"><button id="resolve-submit" class="button primary" type="submit">获取媒体</button><button id="resolve-cancel" class="button secondary" type="button" hidden>取消</button></div>
+            <p id="resolve-help" class="field-help">支持 x.com 和 twitter.com 链接。使用已配置的 X 登录状态，不保存推文、媒体或解析历史。</p>
+            <p id="resolve-status" role="status" aria-live="polite" hidden></p>
+            <p id="resolve-error" class="form-error" role="alert" hidden></p>
+          </form>
+          <div id="resolve-empty" class="resolve-empty"><svg aria-hidden="true"><use href="#i-link"/></svg><h2>从一条链接开始</h2><p>解析后可预览媒体、选择视频版本并复制直链。</p><span>无须添加账号或创建采集任务</span></div>
+          <section id="resolve-result" aria-label="解析结果" hidden><div class="resolve-result-heading"><h2 id="resolve-result-count">媒体资源</h2><button id="resolve-copy-all" class="button secondary" type="button">复制全部直链</button></div><p class="resolve-network-note">预览与原文件由你的浏览器直接访问 X 媒体服务器；预览失败时仍可复制直链。直链可能失效，可重新解析获取。</p><div id="resolve-posts"></div></section>
         </div>
       </section>
       <section id="view-archive" class="view" hidden>
@@ -121,7 +137,7 @@
             </form>
           </div></div>
           <section class="panel auth-panel" aria-labelledby="x-auth-title">
-            <div class="panel-heading"><div><h2 id="x-auth-title">X 登录凭据</h2><p>用于采集登录账号有权查看的内容。</p></div><span id="cookie-badge" class="badge neutral">加载中</span></div>
+            <div class="panel-heading"><div><h2 id="x-auth-title">X 登录凭据</h2><p>用于采集和解析登录账号有权查看的内容。</p></div><span id="cookie-badge" class="badge neutral">加载中</span></div>
             <div class="auth-status"><div><p id="cookie-status" role="status"></p><span class="field-help">更新后，下一个采集任务生效。</span></div><button id="cookie-api-fetch-saved" type="button" class="button secondary" hidden>从接口更新</button></div>
             <details id="cookie-manual-method" class="auth-method">
               <summary><span><strong>手动导入</strong><small>粘贴 Cookie，或选择导出的文件</small></span><span class="auth-chevron" aria-hidden="true">⌄</span></summary>
@@ -386,9 +402,10 @@
             <label class="check-label"><input id="credential-enabled" type="checkbox" checked>启用凭据</label>
             <fieldset><legend>操作权限</legend><p class="field-help">按操作分别授权。重试任务还需对应采集模式权限；已有凭据的合并权限会展开为下列选项，取消勾选并保存即可收紧授权。</p><div id="credential-scopes"></div></fieldset>
             <label class="check-label"><input id="credential-all-accounts" type="checkbox">允许全部账号（包括将来添加的账号）</label>
-            <label for="credential-accounts">允许访问的账号</label><textarea id="credential-accounts" rows="3" placeholder="每行一个账号名，也可以用逗号分隔" required></textarea><p class="field-help">可提前授权尚未添加的账号。调用方只能添加授权范围内的账号；任务只允许查询和取消由本凭据提交的任务。账号授权包含归档中的引用内容。</p>
+            <label for="credential-accounts">允许访问的账号</label><textarea id="credential-accounts" rows="3" placeholder="每行一个账号名，也可以用逗号分隔" required></textarea><p class="field-help">可提前授权尚未添加的账号。调用方只能添加授权范围内的账号；任务只允许查询和取消由本凭据提交的任务。账号授权包含归档中的引用内容。仅授予「解析推文链接」时可留空；解析权限使用系统 X 登录身份，不受此账号列表限制。</p>
             <label for="credential-expiry">有效期至</label><input id="credential-expiry" type="datetime-local" required><label class="check-label"><input id="credential-no-expiry" type="checkbox">永不过期</label>
             <div class="credential-limits"><div><label for="credential-request-limit">每分钟请求数</label><input id="credential-request-limit" type="number" min="1" max="600" value="60" required></div><div><label for="credential-task-limit">每分钟任务提交数</label><input id="credential-task-limit" type="number" min="1" max="60" value="5" required></div><div><label for="credential-queue-limit">最多未结束任务数</label><input id="credential-queue-limit" type="number" min="1" max="100" value="5" required></div></div>
+            <p class="field-help">解析调用计入每分钟请求数，不占用任务配额。为保持不写数据库，解析调用不更新「最近使用」时间，也不生成操作记录。</p>
             <button type="submit" class="button primary">保存凭据</button>
           </form></div></div>
           <div class="panel"><div class="panel-heading"><div><h2>API 操作记录</h2><p>最近 100 条管理及外部写入操作；最多保留 1000 条或 30 天。</p></div></div><div id="credential-audit" class="panel-body"></div></div>
@@ -424,6 +441,7 @@
 <link rel="stylesheet" href="/assets/run-errors.css"><script defer src="/assets/run-errors.js"></script>
 <link rel="stylesheet" href="/assets/migrations.css"><script defer src="/assets/migrations.js"></script><script defer src="/assets/data-cleanup.js"></script>
 <link rel="stylesheet" href="/assets/credentials.css"><script defer src="/assets/credentials.js"></script>
+<link rel="stylesheet" href="/assets/resolve.css"><script defer src="/assets/resolve.js"></script>
 <div class="pwa-notices">
   <section id="pwa-offline" class="pwa-notice" role="status" hidden><strong>网络已断开</strong><p>当前内容暂时保留，刷新、搜索和保存需要恢复连接。</p></section>
   <section id="pwa-update" class="pwa-notice" role="status" hidden><strong>新版本已准备好</strong><p>请先保存正在编辑的设置，再刷新应用。</p><div class="pwa-notice-actions"><button id="pwa-update-button" type="button" class="button primary">刷新并更新</button><button id="pwa-update-later" type="button" class="button secondary">稍后再说</button></div></section>

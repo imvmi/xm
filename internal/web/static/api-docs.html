@@ -1,8 +1,8 @@
 <!doctype html>
 <html lang="zh-CN" data-theme-preference="system"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>API 文档 · XM</title><link rel="icon" href="/assets/favicon.svg"><link rel="stylesheet" href="/assets/api-docs.css"><script defer src="/assets/api-docs.js"></script></head><body>
 <header><a class="brand" href="/">XM <span>开发者文档</span></a><nav aria-label="页面入口"><a href="/#settings/credentials">管理凭据</a><a href="/docs/api/openapi.json" download="xm-openapi.json">下载 OpenAPI</a><a href="/">返回系统</a></nav></header>
-<div class="docs-layout"><aside><nav aria-label="文档目录"><a href="#quickstart">快速开始</a><a href="#auth">认证与权限</a><a href="#accounts">账号管理</a><a href="#tasks">任务模式与状态</a><a href="#timeline">时间线与媒体</a><a href="#reliability">幂等、限流与错误</a><a href="#reference">接口参考</a></nav><small>API v1<br>站内独立文档 · 随系统更新</small></aside><main>
-<section id="quickstart"><p class="eyebrow">XM / EXTERNAL API</p><h1>连接你的归档工作流</h1><p class="lead">通过 API 管理授权账号、提交采集任务，读取已经归档的动态与媒体。</p>
+<div class="docs-layout"><aside><nav aria-label="文档目录"><a href="#quickstart">快速开始</a><a href="#auth">认证与权限</a><a href="#accounts">账号管理</a><a href="#tasks">任务模式与状态</a><a href="#timeline">时间线与媒体</a><a href="#resolve">推文链接解析</a><a href="#reliability">幂等、限流与错误</a><a href="#reference">接口参考</a></nav><small>API v1<br>站内独立文档 · 随系统更新</small></aside><main>
+<section id="quickstart"><p class="eyebrow">XM / EXTERNAL API</p><h1>连接你的归档工作流</h1><p class="lead">通过 API 管理授权账号、提交采集任务，读取已经归档的动态与媒体，或直接解析推文链接中的媒体资源。</p>
 <ol><li>进入<a href="/#settings/credentials">设置 → 凭据</a>，为调用方创建独立凭据，选择权限、账号范围与有效期。</li><li>保存创建时显示的完整密钥。关闭后无法再次查看，遗失时请轮换。</li><li>在 HTTPS 请求中传入 <code>Authorization: Bearer YOUR_API_KEY</code>。所有接口以 <code>/api/v1</code> 开头。</li></ol>
 <pre><code>curl 'https://xm.example.com/api/v1/me' \
   -H 'Authorization: Bearer YOUR_API_KEY'</code></pre><p>本文的域名、账号名和密钥均为占位示例。将域名替换为 XM 的实际地址，将密钥保存在调用方的秘密配置中。无需登录 Cookie 或 CSRF Token。</p></section>
@@ -27,14 +27,58 @@
 <p>返回 <code>202</code> 和任务 <code>id</code> 表示已进入队列。<code>requested_mode</code> 表示请求模式，<code>mode</code> 表示实际模式；后续任务阶段可能调整实际模式。通过 <code>GET /tasks/{task}</code> 查询进度、尝试次数、读取和新增数量。</p><p>任务状态包括 queued、running、retrying、waiting_auth、waiting_rate、completed、failed、incomplete、cancelled。以 <code>finished_at &gt; 0</code> 判断任务已结束。自动重试期间任务 ID 保持不变。</p><p>同一账号只能有一个未结束任务。请求受现有队列、账号访问权限、登录状态及限流冷却约束，API 不会绕过这些限制，也不保证能获取账号的全部历史内容。</p><p><code>POST /tasks/{task}/cancel</code> 仅取消本次任务，不关闭账号自动监控；运行中的任务返回 202，需要继续查询直到结束。失败、未完成或取消的任务可以通过 retry 创建新的任务；重试需要 tasks:retry 及实际采集模式的权限；rescan 的重试使用 backfill，继续已有进度，因此需要 tasks:submit:backfill。</p><p>凭据只能查看和取消自己提交且账号仍获授权的任务。任务历史受系统保留上限及管理员清理影响；清理后返回 404，公开 ID 不会复用。任务列表的分页游标若已被清理，请重新开始分页。</p></section>
 <section id="timeline"><h2>时间线与媒体</h2><p>时间线查询读取已有归档，不会自动发起采集。需要最新内容时，先提交任务并等待结束，再查询时间线。</p><pre><code>curl 'https://xm.example.com/api/v1/accounts/example/timeline?limit=50&amp;section=posts' \
   -H 'Authorization: Bearer YOUR_API_KEY'</code></pre><p>分页返回 <code>items</code>、<code>has_more</code>、<code>next_cursor</code>，将 next_cursor 原样作为下一次请求的 cursor。limit 为 1～100，默认 50。时间线可按 section、媒体 kind 和关键词 q 筛选；count=1 时计算 total，默认不计算。</p><p>时间线按推文 ID 倒序。后来补采的旧推文可能落在后续页，不能仅凭最新推文 ID 保证完整同步；首版没有独立的归档变更流。</p><p>媒体对象包含媒体 ID、状态、字节数和版本。使用 <code>/posts/{post}/media/{asset}</code> 携带同一凭据读取；支持 Range 请求。头像使用 <code>/accounts/{account}/avatar</code>。首版不提供可匿名访问的签名链接。</p></section>
-<section id="reliability"><h2>幂等、限流与错误</h2><p>添加账号、提交和重试任务必须提供 Idempotency-Key。每个凭据独立记录，相同键与相同路径、方法和请求正文返回原成功响应，并带 <code>Idempotency-Replayed: true</code>。不同正文（包括不同 JSON 字节表示）不得复用同一键。</p><p>幂等键保留 24 小时，每个凭据最多 1000 个有效键。遇到 <code>idempotency_pending</code> 或 <code>result_unconfirmed</code> 时，操作可能已受理，请先查询账号或任务状态，不要立即换键提交。超过保留期不再保证幂等重放。</p><p>每分钟请求数、任务提交数及未结束任务数分别受凭据限额控制；频率窗口为服务器分钟窗口，服务重启后重新计数。超出频率返回 429 和 Retry-After。重放请求也计入调用频率。操作审计最多保留 1000 条或 30 天，最近使用时间最多每分钟更新一次。</p>
+<section id="resolve"><h2>推文链接解析</h2><p><code>POST /api/v1/resolve</code> 同步返回 X CDN 媒体直链。先在「设置 → 认证」配置有效的 X Cookie，再在「设置 → 凭据」为调用方单独勾选 <code>media:resolve</code>（解析推文链接）。已有凭据不会自动获得此权限，编辑保存即可生效，无需轮换密钥。</p>
+<p>此权限允许使用系统 X 登录身份解析其有权访问的推文，<strong>不受归档账号列表限制</strong>，无需先添加监控账号。仅授予此权限时，授权账号可以留空；混合授予归档或任务权限时，仍需为这些操作设置账号范围。调用方只提交推文链接，不提交 X Cookie。</p>
+<pre><code>curl --max-time 90 -X POST 'https://xm.example.com/api/v1/resolve' \
+  -H 'Authorization: Bearer YOUR_API_KEY' \
+  -H 'Content-Type: application/json' \
+  -d '{"url":"https://x.com/example/status/1234567890"}'</code></pre>
+<p><code>url</code> 必填，最多 2048 字节，接受完整的 HTTPS x.com / twitter.com 单条推文链接（含 www、mobile 子域名），兼容分享参数、photo/video 后缀及 i/status、i/web/status 路径。不接受任意网站、主页链接或纯推文 ID。无需 Idempotency-Key；每次调用都重新解析。</p>
+<p>成功返回 HTTP 200，结构示例（以下链接仅作示例）：</p>
+<pre><code>{
+  "id": "1234567890",
+  "username": "example",
+  "name": "Example",
+  "text": "示例推文",
+  "created_at": "Wed Dec 02 00:00:00 +0000 2026",
+  "url": "https://x.com/example/status/1234567890",
+  "media": [{
+    "id": "7_1234567890",
+    "kind": "video",
+    "url": "https://video.twimg.com/example/1280x720.mp4",
+    "preview_url": "https://pbs.twimg.com/media/example.jpg",
+    "width": 1280,
+    "height": 720,
+    "duration_ms": 12000,
+    "variants": [
+      {"url":"https://video.twimg.com/example/1280x720.mp4","bitrate":2176000},
+      {"url":"https://video.twimg.com/example/640x360.mp4","bitrate":832000}
+    ]
+  }]
+}</code></pre>
+<p><code>kind</code> 为 photo、video 或 animated_gif；图片的 url 为原图，视频和动图的 url 默认选最高码率 MP4，variants 按码率从高到低排列（bit/s）。宽高、时长及预览地址等字段未知时省略；created_at 保留上游时间字符串。存在可解析引用时返回同结构的 <code>quote</code>，其媒体位于 quote.media；没有可用媒体仍返回 200 和空 media 数组。</p>
+<p>媒体地址指向 pbs.twimg.com、video.twimg.com 或 video-s.twimg.com，不是 XM 代理地址或 HLS 播放列表。获取直链后的下载请求直接发送到 X CDN，无需携带 XM API 密钥，也不要将密钥转发给 CDN。直链可用性由上游决定，失败时可重新解析；浏览器打开链接可能预览文件。</p>
+<p>接口不保存推文、媒体、解析历史或幂等响应，不下载文件，不创建任务，也不更新凭据最近使用时间或写入操作审计。解析调用计入凭据的每分钟请求限额，不占任务提交及排队配额。页面与 API 共用一个解析名额，忙时立即返回 409；服务端最多等待 80 秒，客户端及反向代理超时应设为大于 80 秒。断开连接会取消解析。</p>
+<div class="table-wrap"><table><thead><tr><th>HTTP / error.code</th><th>含义</th></tr></thead><tbody>
+<tr><td>400 / invalid_request</td><td>请求或推文链接无效。</td></tr>
+<tr><td>401 / invalid_credential</td><td>XM API 密钥无效、过期、停用或撤销。</td></tr>
+<tr><td>403 / insufficient_scope</td><td>未授予 media:resolve。</td></tr>
+<tr><td>404 / not_found</td><td>推文不存在或系统 X 登录身份无权访问。</td></tr>
+<tr><td>409 / conflict</td><td>已有解析进行中，或系统 X Cookie 未配置、已失效；查看 message 区分。</td></tr>
+<tr><td>415 / invalid_request</td><td>Content-Type 必须为 application/json。</td></tr>
+<tr><td>429 / rate_limited</td><td>凭据请求超限（带 Retry-After），或上游 X 限流（可能不带该头）。</td></tr>
+<tr><td>502 / upstream_error</td><td>浏览器、网络或上游解析失败。</td></tr>
+<tr><td>503 / maintenance</td><td>数据库迁移维护中。</td></tr>
+<tr><td>504 / query_timeout</td><td>解析超时。</td></tr>
+</tbody></table></div></section>
+<section id="reliability"><h2>幂等、限流与错误</h2><p>添加账号、提交和重试任务必须提供 Idempotency-Key。每个凭据独立记录，相同键与相同路径、方法和请求正文返回原成功响应，并带 <code>Idempotency-Replayed: true</code>。不同正文（包括不同 JSON 字节表示）不得复用同一键。</p><p>幂等键保留 24 小时，每个凭据最多 1000 个有效键。遇到 <code>idempotency_pending</code> 或 <code>result_unconfirmed</code> 时，操作可能已受理，请先查询账号或任务状态，不要立即换键提交。超过保留期不再保证幂等重放。</p><p>每分钟请求数、任务提交数及未结束任务数分别受凭据限额控制；频率窗口为服务器分钟窗口，服务重启后重新计数。超出凭据频率返回 429 和 Retry-After。重放请求也计入调用频率。操作审计最多保留 1000 条或 30 天，最近使用时间最多每分钟更新一次；资源解析不写审计或最近使用时间。</p>
 <pre><code>{
   "error": {
     "code": "insufficient_scope",
     "message": "凭据没有所需权限：tasks:submit:incremental",
     "request_id": "用于排查的请求标识"
   }
-}</code></pre><p>400：参数错误；401：凭据无效；403：权限不足；404：资源不存在、已清理或未授权；409：任务或幂等冲突；429：限额超出；503：系统维护或暂不可用。每个响应带 X-Request-ID。媒体传输阶段的错误可能返回文本响应。</p></section>
+}</code></pre><p>400：参数错误；401：凭据无效；403：权限不足；404：资源不存在、已清理或未授权；409：任务、幂等或解析冲突；429：限额超出或上游限流；502：上游解析失败；503：系统维护或暂不可用；504：查询或解析超时。每个响应带 X-Request-ID。媒体传输阶段的错误可能返回文本响应。</p></section>
 <section id="reference"><h2>接口参考</h2><p>下表根据服务端路由定义的 OpenAPI 文档加载。展开接口查看参数、请求示例和响应结构。</p><p id="docs-error" role="alert"></p><div id="api-reference"></div></section>
 <footer>XM API v1 · <a href="/#settings/credentials">管理凭据</a> · <a href="/docs/api/openapi.json">OpenAPI JSON</a></footer>
 </main></div></body></html>

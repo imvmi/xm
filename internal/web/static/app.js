@@ -40,6 +40,7 @@ async function api(path, method='GET', data, request={}) {
 
 async function action(button, work) { if(button?.disabled)return; if(button)button.disabled=true;try{await work();}catch(err){toast(err.message,true);}finally{if(button)button.disabled=false;} }
 function showLogin() {
+  if(typeof resetMediaResolver==='function')resetMediaResolver();
   if(typeof cancelTimelineSwipe==='function')cancelTimelineSwipe();
   cancelPostReads();
   if(typeof cancelIdentityRefresh==='function')cancelIdentityRefresh();
@@ -87,7 +88,7 @@ async function refreshOverview(force=false) {
   else if(o.scheduler_error)warning=o.scheduler_error;
   if(warning){banner.hidden=false;banner.append(document.createTextNode(warning+' '));const link=document.createElement('a');link.href='#settings';link.textContent='前往设置 →';banner.append(link);}
 }
-const titles={home:'首页',archive:'账号',user:'用户动态',activity:'任务',settings:'设置',notifications:'通知设置'};
+const titles={home:'首页',archive:'账号',user:'用户动态',activity:'任务',settings:'设置',notifications:'通知设置',resolve:'链接解析'};
 function avatar(username, extra='', source='', target='') {
  const initials=escape(username.slice(0,2).toUpperCase()),alt=[...username].reduce((sum,c)=>sum+c.charCodeAt(0),0)%4;
  const tag=target?'a':'span',link=target?` href="${userURL(target)}" aria-label="查看 @${escape(username)} 的时间线"`:'';
@@ -102,6 +103,7 @@ function userAvatar(username){
 }
 function userURL(username) { return '#user/'+encodeURIComponent(username); }
 async function navigate() {
+  if(typeof resetMediaResolver==='function'&&location.hash!=='#resolve')resetMediaResolver();
   if(typeof cancelTimelineSwipe==='function')cancelTimelineSwipe();
   cancelPostReads();
   if(typeof resetPostThread==='function')resetPostThread();
@@ -123,6 +125,7 @@ async function navigate() {
   for(const a of document.querySelectorAll('[data-view]')){const active=a.dataset.view===(state.view==='user'?'archive':state.view);a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}window.scrollTo({top:0,behavior:'instant'});
   $('breadcrumb-title').textContent=titles[state.view];document.title=`${titles[state.view]} · XM`;
   $('post-detail-back').hidden=!state.focusPost;
+  $('open-resolve').hidden=!!state.focusPost;
   $('home-feed-title').textContent=state.focusPost?'推文详情':'主时间线';
   $('home-feed-title').setAttribute('aria-label',state.focusPost?'推文详情，返回顶部':'主时间线，返回顶部');
   document.querySelector('#home-feed .timeline-tabs').hidden=!!state.focusPost;
@@ -447,7 +450,6 @@ $('search').addEventListener('input',()=>{cancelPostReads();clearTimeout(searchT
 $('kind-filter').addEventListener('change',()=>refreshPosts());
 $('refresh-archive').addEventListener('click',()=>action($('refresh-archive'),()=>Promise.all([refreshUsers('',true),refreshMonitors(),refreshOverview(true)])));
 $('refresh-user').addEventListener('click',()=>action($('refresh-user'),async()=>{const request=state.navRequest;await Promise.all([refreshUsers(state.target,true),refreshOverview(true)]);if(request===state.navRequest){renderProfile();await refreshPosts();}}));
-$('refresh-home').addEventListener('click',()=>action($('refresh-home'),async()=>{const request=state.navRequest;await refreshPosts();if(request===state.navRequest)await refreshOverview();}));
 for(const header of document.querySelectorAll('[data-timeline-top]')){
  header.addEventListener('click',event=>{
   if(event.target.closest('a,button:not(.timeline-top-button)'))return;

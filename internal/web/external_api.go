@@ -21,6 +21,7 @@ type apiRoute struct {
 
 var externalRoutes = []apiRoute{
 	{"GET /api/v1/me", "", "查看当前凭据权限与限额", false, (*App).externalMe},
+	{"POST /api/v1/resolve", "media:resolve", "解析推文媒体直链，不保存数据", false, (*App).externalResolveMedia},
 	{"GET /api/v1/accounts", "accounts:read", "列出授权账号", false, (*App).externalAccounts},
 	{"POST /api/v1/accounts", "accounts:create", "添加监控账号", true, (*App).externalCreateAccount},
 	{"GET /api/v1/accounts/{account}", "accounts:read", "查看账号详情", false, (*App).externalAccount},
@@ -88,6 +89,8 @@ func externalErrorCode(status int) string {
 		return "rate_limited"
 	case 504:
 		return "query_timeout"
+	case 502:
+		return "upstream_error"
 	case 503:
 		return "unavailable"
 	default:
@@ -137,8 +140,11 @@ func (a *App) serveExternalRoute(w http.ResponseWriter, r *http.Request, route a
 		apiError(w, 429, "rate_limited", "调用频率超过凭据限额")
 		return
 	}
-	mutation := r.Method != "GET" && r.Method != "HEAD"
-	if mutation {
+	// Resolution is a read-only POST. Do not persist usage, audits, or replies,
+	// and do not hold the credential mutation mutex during browser network I/O.
+	resolution := route.Pattern == "POST /api/v1/resolve"
+	mutation := r.Method != "GET" && r.Method != "HEAD" && !resolution
+	if mutation || resolution {
 		if !a.writeGate.TryRLock() {
 			apiError(w, 503, "maintenance", "数据迁移维护中")
 			return
@@ -148,6 +154,8 @@ func (a *App) serveExternalRoute(w http.ResponseWriter, r *http.Request, route a
 			apiError(w, 503, "maintenance", "数据迁移维护中")
 			return
 		}
+	}
+	if mutation {
 		a.api.writeMu.Lock()
 		defer a.api.writeMu.Unlock()
 		// A request may have waited behind a credential revocation or scope edit.
@@ -173,7 +181,7 @@ func (a *App) serveExternalRoute(w http.ResponseWriter, r *http.Request, route a
 		}
 	}
 	now := time.Now().Unix()
-	if c.LastUsedAt < now-60 {
+	if !resolution && c.LastUsedAt < now-60 {
 		if mutation {
 			_, _ = a.store.DB.ExecContext(r.Context(), "UPDATE api_credentials SET last_used_at=? WHERE id=? AND last_used_at<?", now, c.ID, now-60)
 		} else if a.writeGate.TryRLock() {
@@ -313,6 +321,10 @@ func (a *App) serveExternalRoute(w http.ResponseWriter, r *http.Request, route a
 		}
 		if json.Unmarshal(b.body.Bytes(), &result) == nil && result.Error != "" {
 			message = result.Error
+		}
+		if resolution && b.status == http.StatusBadGateway {
+			// Browser setup errors can contain internal CDP or proxy details.
+			message = "解析失败，请联系管理员检查服务器网络和浏览器配置，或稍后重试"
 		}
 		apiError(w, b.status, externalErrorCode(b.status), message)
 		return

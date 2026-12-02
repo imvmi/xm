@@ -25,6 +25,7 @@ var apiScopeDefinitions = []apiScopeDefinition{
 	{"posts:read", "读取单条推文", "归档内容", "按推文 ID 查询归档正文及引用"},
 	{"media:download", "读取媒体文件", "归档内容", "下载归档图片、视频和动图，支持 Range"},
 	{"avatars:read", "读取账号头像", "归档内容", "读取授权账号的头像文件"},
+	{"media:resolve", "解析推文链接", "资源解析", "使用系统 X 凭据解析可访问推文的媒体直链，不受归档账号范围限制，不保存数据"},
 }
 
 var apiScopes = func() []string {
