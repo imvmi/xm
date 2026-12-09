@@ -121,6 +121,8 @@ go build -o xm ./cmd/xm
 
 ### PWA 安装与更新
 
+移动端网页与 PWA 的首页、账号时间线支持下拉刷新：回到页面顶部后向下拉动，出现“松开刷新”时松手。刷新保留当前标签、搜索词与媒体筛选，读取最新已归档内容；刷新失败保留当前推文，可再次下拉或点击“重试加载”。下拉刷新不触发新的采集任务。
+
 登录页和 **设置 → 时间线** 提供“安装应用”入口。支持安装提示的浏览器可点击“安装 XM”；其他浏览器会显示操作指引。iPhone / iPad 在 Safari 中选择 **分享 → 添加到主屏幕**。安装后可使用独立窗口，并适配设备安全区域、日夜主题和移动端底部导航。
 
 安装与 Service Worker 需要 HTTPS 或本机 `localhost` / `127.0.0.1`；普通局域网 IP 的 HTTP 地址不满足条件。远程部署请让反向代理转发完整根路径，包括 `/sw.js`、`/manifest.webmanifest`、`/offline.html` 和 `/assets/`，不要为 `/sw.js` 强制设置长期缓存。[浏览器安装条件说明](https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps/Guides/Making_PWAs_installable)

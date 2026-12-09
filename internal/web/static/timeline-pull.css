@@ -1,0 +1,17 @@
+.timeline-pull { height:0; overflow:hidden; transition:height .2s ease; overflow-anchor:none; }
+.timeline-pull-content { height:100%; display:flex; align-items:center; justify-content:center; gap:9px; color:var(--muted); font-size:12px; white-space:nowrap; }
+.timeline-pull svg { width:19px; height:19px; fill:none; stroke:currentColor; stroke-width:1.8; transform:rotate(var(--pull-turn,0deg)); }
+.timeline-pull:is([data-phase=pulling],[data-phase=ready]) { transition:none; }
+.timeline-pull[data-phase=ready] .timeline-pull-content,
+.timeline-pull[data-phase=success] .timeline-pull-content { color:var(--accent); }
+.timeline-pull[data-phase=refreshing] svg { animation:timeline-pull-spin .8s linear infinite; }
+@keyframes timeline-pull-spin { to { transform:rotate(360deg); } }
+@media(max-width:760px) {
+  /* Prevent a second, browser-level refresh alongside our archive refresh. */
+  html:has(#app:not([hidden]) :is(#view-home:not(.post-detail-active),#view-user):not([hidden])),
+  body:has(#app:not([hidden]) :is(#view-home:not(.post-detail-active),#view-user):not([hidden])) { overscroll-behavior-y:contain; }
+}
+@media(prefers-reduced-motion:reduce) {
+  .timeline-pull { transition:none; }
+  .timeline-pull[data-phase=refreshing] svg { animation:none; }
+}

@@ -42,6 +42,7 @@
     if(token===sequence)reset();
   }
   window.animateTimelineTab=async (name,home,apply)=>{
+    if(typeof cancelTimelinePull==='function')cancelTimelinePull();
     const from=gesture?.dx||0;
     const previous=state.timelineTab;
     reset();

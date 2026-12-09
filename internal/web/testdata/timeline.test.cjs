@@ -14,6 +14,41 @@ function fixture(){
  const page=(ids,total)=>({total,items:ids.map(id=>({id,username:'alice',text:`post-${id}`,media:[]}))});
  return {ctx,state,$,requests,observer,page,notices};
 }
+test('pull refresh preserves content until success and restarts the current query at the first page',async()=>{
+ const f=fixture();let pending=f.ctx.refreshPosts();
+ f.requests[0].resolve({...f.page(['3','2'],4),next_cursor:'2',has_more:true});await pending;
+ f.$('search').value='post';f.$('kind-filter').value='photo';
+ const html=f.$('posts').html;
+ pending=f.ctx.refreshPosts({preserve:true});
+ assert.equal(f.$('posts').html,html);assert.equal(f.state.postsLoading,true);
+ assert.match(f.requests[1].query,/offset=0/);assert.doesNotMatch(f.requests[1].query,/before=/);
+ assert.match(f.requests[1].query,/q=post/);assert.match(f.requests[1].query,/kind=photo/);
+ assert.match(f.requests[1].query,/target=alice/);assert.match(f.requests[1].query,/section=posts/);
+ assert.equal(f.ctx.loadMorePosts(),f.ctx.loadMorePosts());
+ assert.equal(f.requests.length,2);
+ f.requests[1].resolve({...f.page(['4','3'],-1),next_cursor:'3',has_more:true});assert.equal(await pending,true);
+ assert.deepEqual([...f.state.postIDs],['4','3']);assert.equal(f.state.offset,2);assert.equal(f.state.cursor,'3');
+ assert.doesNotMatch(f.$('posts').html,/post-2/);
+});
+test('failed pull retains posts and pagination state; retry reloads first page even for a completed feed',async()=>{
+ const f=fixture();let pending=f.ctx.refreshPosts();
+ f.requests[0].resolve({...f.page(['3','2'],2),next_cursor:'2',has_more:false});await pending;
+ const html=f.$('posts').html;
+ pending=f.ctx.refreshPosts({preserve:true});f.requests[1].reject(Error('offline'));
+ assert.equal(await pending,false);assert.equal(f.$('posts').html,html);
+ assert.equal(f.state.offset,2);assert.equal(f.state.cursor,'2');assert.equal(f.state.hasMore,false);
+ f.observer.callback([{isIntersecting:true}]);assert.equal(f.requests.length,2);
+ pending=f.ctx.loadMorePosts();assert.match(f.requests[2].query,/offset=0/);assert.doesNotMatch(f.requests[2].query,/before=/);
+ f.requests[2].resolve(f.page(['4'],1));await pending;
+ assert.deepEqual([...f.state.postIDs],['4']);assert.equal(f.state.postsRefreshError,false);
+});
+test('a stale pull refresh cannot replace the new tab or its cursor',async()=>{
+ const f=fixture();let pending=f.ctx.refreshPosts();f.requests[0].resolve(f.page(['3'],1));await pending;
+ const old=f.ctx.refreshPosts({preserve:true});
+ f.state.timelineTab='replies';pending=f.ctx.refreshPosts();f.requests[2].resolve(f.page(['8'],1));await pending;
+ f.requests[1].resolve({...f.page(['4','3'],5),next_cursor:'3',has_more:true});await old;
+ assert.deepEqual([...f.state.postIDs],['8']);assert.equal(f.state.cursor,'');assert.equal(f.state.hasMore,false);
+});
 test('append preserves existing DOM; concurrent loads and duplicate IDs are suppressed',async()=>{
  const f=fixture();let pending=f.ctx.refreshPosts();
  f.requests[0].resolve(f.page(['3','2'],4));await pending;

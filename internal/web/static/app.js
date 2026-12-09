@@ -42,6 +42,7 @@ async function action(button, work) { if(button?.disabled)return; if(button)butt
 function showLogin() {
   if(typeof resetMediaResolver==='function')resetMediaResolver();
   if(typeof cancelTimelineSwipe==='function')cancelTimelineSwipe();
+  if(typeof cancelTimelinePull==='function')cancelTimelinePull();
   cancelPostReads();
   if(typeof cancelIdentityRefresh==='function')cancelIdentityRefresh();
   cancelBrowserDiagnostic();
@@ -105,6 +106,7 @@ function userURL(username) { return '#user/'+encodeURIComponent(username); }
 async function navigate() {
   if(typeof resetMediaResolver==='function'&&location.hash!=='#resolve')resetMediaResolver();
   if(typeof cancelTimelineSwipe==='function')cancelTimelineSwipe();
+  if(typeof cancelTimelinePull==='function')cancelTimelinePull();
   cancelPostReads();
   if(typeof resetPostThread==='function')resetPostThread();
   if(!state.authenticated)return;
@@ -343,7 +345,7 @@ function updateTimelineLoader(){
  const count=state.postIDs.size;
  $('result-count').textContent=state.total>=0?number(state.total):count?`已加载 ${number(count)}`:'…';
  $('posts').setAttribute('aria-busy',String(state.postsLoading));
- $('load-status').textContent=state.postsLoading?(count?'正在加载更多…':'正在加载动态…'):state.postsError?'加载失败，已显示的内容已保留。':count?`已显示 ${number(count)} 条${state.total>=0?`，共 ${number(state.total)} 条`:''}${state.hasMore?'':' · 已全部加载'}`:'暂无归档内容';
+ $('load-status').textContent=state.postsLoading?(timelineLoadFlight?.replace?'正在刷新动态…':count?'正在加载更多…':'正在加载动态…'):state.postsError?'加载失败，已显示的内容已保留。':count?`已显示 ${number(count)} 条${state.total>=0?`，共 ${number(state.total)} 条`:''}${state.hasMore?'':' · 已全部加载'}`:'暂无归档内容';
  $('load-more').hidden=state.postsLoading||(!state.hasMore&&!state.postsError);
  $('load-more').textContent=state.postsError?'重试加载':'加载更多';
  observeTimelineEnd();
@@ -354,14 +356,18 @@ function updateTimelineEmpty(){
  $('post-empty').querySelector('h3').textContent=filtered?'没有找到匹配的动态':bookmarks?'还没有收藏的推文':state.timelineTab==='following'?'暂无关注动态':state.timelineTab==='replies'?'还没有保存的回复':'还没有保存的推文';
  $('empty-text').textContent=filtered?'搜索也会匹配引用推文；媒体筛选包含引用中的图片和视频。':bookmarks?(state.view==='user'?'点击推文右上角的书签即可收藏；引用推文可先点击打开详情再收藏。':'点击推文右上角的书签，即可保存到收藏。收藏不受账号首页显示开关影响。'):state.timelineTab==='following'?'前往账号主页点击「关注」。此处仅显示已关注且开启首页显示的账号已归档动态。':state.timelineTab==='replies'?'在监控账号设置中开启「包含回复」，采集后会显示该用户发出的回复。':state.view==='home'?'暂无可显示的动态。请先采集，或在「账号」中开启「在主时间线显示」。':'采集完成后，该用户的推文及引用内容会显示在这里。';
 }
-async function refreshPosts(){
+async function refreshPosts({preserve=false}={}){
+ if(!preserve&&typeof cancelTimelinePull==='function')cancelTimelinePull();
  cancelPostReads();
  if(typeof resetPostThread==='function')resetPostThread();
- releaseTimelineMedia();
  clearTimeout(searchTimer);timelineObserver?.disconnect();state.postRequest++;
- state.offset=0;state.cursor='';state.total=-1;state.postIDs.clear();state.postsLoading=false;state.postsError=false;state.hasMore=true;
- $('posts').replaceChildren();$('post-empty').hidden=true;$('result-count').textContent='…';
- await loadMorePosts();
+ state.postsLoading=false;state.postsError=false;state.postsRefreshError=false;
+ if(!preserve){
+  releaseTimelineMedia();
+  state.offset=0;state.cursor='';state.total=-1;state.postIDs.clear();state.hasMore=true;
+  $('posts').replaceChildren();$('post-empty').hidden=true;$('result-count').textContent='…';
+ }
+ return loadMorePosts({replace:preserve});
 }
 let timelineLoadPromise=null,timelineLoadFlight=null;
 function loadMorePosts(options={}){
@@ -372,30 +378,34 @@ function loadMorePosts(options={}){
   }
   return timelineLoadPromise||Promise.resolve();
  }
- const flight={id:state.postRequest,background:!!options.background,consumers:[options.isCurrent||(()=>true)]};
+ const flight={id:state.postRequest,replace:!!options.replace||!!state.postsRefreshError,background:!!options.background,consumers:[options.isCurrent||(()=>true)]};
  timelineLoadFlight=flight;timelineLoadPromise=fetchMorePosts(flight);return timelineLoadPromise;
 }
 async function fetchMorePosts(flight){
- if(!state.authenticated||!['user','home'].includes(state.view)||state.postsLoading||!state.hasMore)return;
+ if(!state.authenticated||!['user','home'].includes(state.view)||state.postsLoading||(!state.hasMore&&!flight.replace))return;
  const id=state.postRequest,revision=bookmarkRevision;
  state.postsLoading=true;state.postsError=false;timelineObserver?.disconnect();updateTimelineLoader();
- const q=new URLSearchParams({q:$('search').value,target:state.target,kind:$('kind-filter').value,section:state.timelineTab,offset:String(state.offset),count:'0'});
- if(state.cursor){q.set('before',state.cursor);q.delete('offset');}
+ const q=new URLSearchParams({q:$('search').value,target:state.target,kind:$('kind-filter').value,section:state.timelineTab,offset:String(flight.replace?0:state.offset),count:'0'});
+ if(state.cursor&&!flight.replace){q.set('before',state.cursor);q.delete('offset');}
  try{
   const r=await api(state.focusPost?'/posts/'+encodeURIComponent(state.focusPost):'/posts?'+q);if(flight.background&&!flight.consumers.some(active=>active()))return;if(id!==state.postRequest||!state.authenticated||!['user','home'].includes(state.view))return;
-  if(state.timelineTab==='bookmarks'&&revision!==bookmarkRevision){await refreshPosts();return;}
+  if(state.timelineTab==='bookmarks'&&revision!==bookmarkRevision){return await refreshPosts({preserve:flight.replace});}
   reconcileBookmarks(r.items,revision);
+  if(flight.replace){
+   releaseTimelineMedia();$('posts').replaceChildren();
+   state.offset=0;state.cursor='';state.total=-1;state.postIDs.clear();state.postsRefreshError=false;
+  }
   if(r.total>=0)state.total=r.total;
   const fresh=r.items.filter(p=>{if(state.postIDs.has(p.id))return false;state.postIDs.add(p.id);return true;});
   $('posts').insertAdjacentHTML('beforeend',fresh.map(p=>postHTML(p,state.focusPost?{threadRole:'current'}:{})).join(''));
   state.offset+=r.items.length;state.cursor=r.next_cursor||'';state.hasMore=r.items.length>0&&(r.has_more??state.offset<r.total);
   if(!state.hasMore&&state.total<0)state.total=state.postIDs.size;
-  updateTimelineEmpty();
+  updateTimelineEmpty();return true;
  }catch(err){
   if(isRequestAbort(err))return;
   if(id!==state.postRequest||!state.authenticated||!['user','home'].includes(state.view))return;
   if(flight.background&&!flight.consumers.some(active=>active()))return;
-  state.postsError=true;if(!flight.background)toast(err.message,true);
+  state.postsError=true;state.postsRefreshError=flight.replace;if(!flight.background)toast(err.message,true);return false;
  }finally{
   if(id===state.postRequest&&state.authenticated&&['user','home'].includes(state.view)){
    state.postsLoading=false;updateTimelineLoader();
@@ -446,7 +456,7 @@ $('posts').addEventListener('click',event=>{
   }
   if(event.target.classList.contains('expand-text')){const text=event.target.previousElementSibling;const expanded=text.classList.toggle('expanded');event.target.textContent=expanded?'收起全文':'展开全文';}
 });
-$('search').addEventListener('input',()=>{cancelPostReads();clearTimeout(searchTimer);state.postRequest++;state.hasMore=false;state.postsLoading=true;timelineObserver?.disconnect();updateTimelineLoader();searchTimer=setTimeout(()=>refreshPosts(),300);});
+$('search').addEventListener('input',()=>{if(typeof cancelTimelinePull==='function')cancelTimelinePull();cancelPostReads();clearTimeout(searchTimer);state.postRequest++;state.hasMore=false;state.postsLoading=true;timelineObserver?.disconnect();updateTimelineLoader();searchTimer=setTimeout(()=>refreshPosts(),300);});
 $('kind-filter').addEventListener('change',()=>refreshPosts());
 $('refresh-archive').addEventListener('click',()=>action($('refresh-archive'),()=>Promise.all([refreshUsers('',true),refreshMonitors(),refreshOverview(true)])));
 $('refresh-user').addEventListener('click',()=>action($('refresh-user'),async()=>{const request=state.navRequest;await Promise.all([refreshUsers(state.target,true),refreshOverview(true)]);if(request===state.navRequest){renderProfile();await refreshPosts();}}));
