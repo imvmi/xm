@@ -101,15 +101,15 @@ func archiveMediaCountSQL(db *database.DB) string {
 ) SELECT COALESCE(SUM((SELECT COUNT(*) FROM media a WHERE a.post_id=r.id AND a.status='done')),0) FROM related r`
 }
 
-// MySQL/MariaDB prefer the clustered primary key for p.id lookups even when a
-// narrow secondary index covers the query; the clustered rows include text and
-// raw JSON, so every lookup reads a wide page. SQLite already picks the
-// covering index on its own.
+// Both engines otherwise look up p.id through the primary key, which reads
+// the wide row (text and raw JSON) for every archived post: InnoDB because the
+// primary key is the clustered row, SQLite because it chooses the PK autoindex.
+// posts_account_stats is created at startup for every dialect.
 func accountStatsIndexHint(db *database.DB) string {
 	if db.Dialect == "mysql" {
 		return " FORCE INDEX (posts_account_stats)"
 	}
-	return ""
+	return " INDEXED BY posts_account_stats"
 }
 
 func archiveUserStats(db *database.DB, target string) ([]ArchiveUserStats, error) {

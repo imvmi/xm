@@ -214,3 +214,38 @@ func TestCollectionInvalidatesArchiveAndOverviewStats(t *testing.T) {
 		t.Fatal("collection left stale overview statistics", overview, err)
 	}
 }
+
+func TestArchiveStatsUseNarrowPostsIndex(t *testing.T) {
+	a := testApp(t)
+	db := a.store.DB
+	cte, args := archiveUsersCTE("")
+	queries := map[string][]any{
+		cte + `SELECT u.username,COUNT(t.post_id),COALESCE(MAX(p.first_seen),'') FROM users u LEFT JOIN target_posts t ON t.target=u.username LEFT JOIN posts p` + accountStatsIndexHint(db) + ` ON p.id=t.post_id GROUP BY u.username`: args,
+		archiveMediaCountSQL(db): {"alice"},
+	}
+	for query, values := range queries {
+		plan := ""
+		if db.Dialect == "sqlite" {
+			rows, err := db.Query("EXPLAIN QUERY PLAN "+query, values...)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for rows.Next() {
+				var id, parent, unused int
+				var detail string
+				if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
+					t.Fatal(err)
+				}
+				plan += detail + "\n"
+			}
+			rows.Close()
+		} else {
+			if err := db.QueryRow("EXPLAIN FORMAT=JSON "+query, values...).Scan(&plan); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !strings.Contains(plan, "posts_account_stats") {
+			t.Fatalf("posts lookup must use the narrow covering index:\n%s", plan)
+		}
+	}
+}
