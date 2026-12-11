@@ -112,7 +112,7 @@ jobs:
         run: |
           set -euo pipefail
           tag="$RELEASE_TAG"
-          title="XM ${tag}"
+          title="${tag}"
           cat > release-notes.md <<EOF_NOTES
           由标签 ${tag} 自动构建。提交：${RELEASE_SHA}
 
