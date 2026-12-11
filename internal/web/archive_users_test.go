@@ -72,7 +72,7 @@ func TestArchiveMediaCountUsesCoveringIndex(t *testing.T) {
 	if a.store.DB.Dialect != "sqlite" {
 		t.Skip("SQLite query plan")
 	}
-	rows, err := a.store.DB.Query("EXPLAIN QUERY PLAN "+archiveMediaCountSQL, "alice")
+	rows, err := a.store.DB.Query("EXPLAIN QUERY PLAN "+archiveMediaCountSQL(a.store.DB), "alice")
 	if err != nil {
 		t.Fatal(err)
 	}

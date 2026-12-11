@@ -94,10 +94,23 @@ func taskProfiles(db *database.DB, targets []string) (map[string]UserView, error
 // posts into media_post_status. A plain join lets SQLite scan all done media
 // for every account. UNION (not UNION ALL) also terminates quote cycles and
 // counts media shared by several roots only once within each account.
-const archiveMediaCountSQL = `WITH RECURSIVE related(id) AS (
+func archiveMediaCountSQL(db *database.DB) string {
+	return `WITH RECURSIVE related(id) AS (
  SELECT post_id FROM target_posts WHERE target=?
- UNION SELECT p.quote_id FROM related r JOIN posts p ON p.id=r.id WHERE p.quote_id<>''
+ UNION SELECT p.quote_id FROM related r JOIN posts p` + accountStatsIndexHint(db) + ` ON p.id=r.id WHERE p.quote_id<>''
 ) SELECT COALESCE(SUM((SELECT COUNT(*) FROM media a WHERE a.post_id=r.id AND a.status='done')),0) FROM related r`
+}
+
+// MySQL/MariaDB prefer the clustered primary key for p.id lookups even when a
+// narrow secondary index covers the query; the clustered rows include text and
+// raw JSON, so every lookup reads a wide page. SQLite already picks the
+// covering index on its own.
+func accountStatsIndexHint(db *database.DB) string {
+	if db.Dialect == "mysql" {
+		return " FORCE INDEX (posts_account_stats)"
+	}
+	return ""
+}
 
 func archiveUserStats(db *database.DB, target string) ([]ArchiveUserStats, error) {
 	return archiveUserStatsContext(context.Background(), db, target)
@@ -106,7 +119,7 @@ func archiveUserStats(db *database.DB, target string) ([]ArchiveUserStats, error
 func archiveUserStatsContext(ctx context.Context, db *database.DB, target string) ([]ArchiveUserStats, error) {
 	cte, args := archiveUsersCTE(target)
 	rows, err := db.QueryContext(ctx, cte+`SELECT u.username,COUNT(t.post_id),COALESCE(MAX(p.first_seen),'')
- FROM users u LEFT JOIN target_posts t ON t.target=u.username LEFT JOIN posts p ON p.id=t.post_id
+ FROM users u LEFT JOIN target_posts t ON t.target=u.username LEFT JOIN posts p`+accountStatsIndexHint(db)+` ON p.id=t.post_id
  GROUP BY u.username ORDER BY u.username`, args...)
 	if err != nil {
 		return nil, err
@@ -126,7 +139,7 @@ func archiveUserStatsContext(ctx context.Context, db *database.DB, target string
 		return nil, err
 	}
 	for i := range stats {
-		if err = db.QueryRowContext(ctx, archiveMediaCountSQL, stats[i].Username).Scan(&stats[i].Media); err != nil {
+		if err = db.QueryRowContext(ctx, archiveMediaCountSQL(db), stats[i].Username).Scan(&stats[i].Media); err != nil {
 			return nil, err
 		}
 	}

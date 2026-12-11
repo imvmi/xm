@@ -38,7 +38,7 @@ YAML 仅保存 `data_dir` 与 `database`。其他持久化设置均在数据库�
 
 已归档媒体以 SHA-256 标记 URL 版本并返回 ETag，启用 `private` 浏览器缓存和 `Vary: Cookie` 会话隔离；头像缓存固定为 1 小时。API、未登录响应、媒体错误响应仍为 `no-store`，旧的无版本媒体链接每次复用需校验，缺少有效哈希的旧媒体不启用长缓存。缓存过期后支持条件请求和视频 Range/If-Range；匹配远端媒体 ETag 时可直接返回 304，不访问 S3/WebDAV。远端本地缓存的访问时间不作为 Last-Modified。缓存有效期并非自动删除期限，也不能保证浏览器保存完整视频；修改设置只影响新响应，不会撤回浏览器已保存的原有效期。图片不压缩，视频不转码。
 
-归档页使用轻量账号目录与独立统计接口：先显示身份、头像和监控状态，再补齐推文数、媒体数和最近归档时间。账号媒体统计按关联推文查询 `media(post_id,status)` 覆盖索引，包含递归引用并去重。账号统计与概览计数在服务端缓存 30 秒、合并并发刷新；采集结束或监控/设置变更后失效，页面“刷新”可强制重算。服务状态仍按原频率读取，统计缓存不影响采集或归档数据本身。
+归档页使用轻量账号目录与独立统计接口：先显示身份、头像和监控状态，再补齐推文数、媒体数和最近归档时间。账号媒体统计按关联推文查询 `media(post_id,status)` 覆盖索引，包含递归引用并去重；推文数、最近归档时间与引用展开读取窄覆盖索引 `posts_account_stats(id,quote_id,first_seen)`，MySQL/MariaDB 显式指定该索引，避免回表读取含正文与原始 JSON 的整行。概览推文数直接统计 `target_posts` 中的去重推文 ID。账号统计与概览计数在服务端缓存 10 分钟、合并并发刷新；采集结束、监控/设置/迁移变更及媒体管理操作后立即失效，页面“刷新”可强制重算。服务状态仍按原频率读取，统计缓存不影响采集或归档数据本身。
 
 | 表 | 主键 | 职责 |
 |---|---|---|
@@ -58,7 +58,7 @@ YAML 仅保存 `data_dir` 与 `database`。其他持久化设置均在数据库�
 
 `target` 是初始归档键，账号改名后保持不变；当前显示名从身份绑定中读取。移除监控只移除调度任务，保留归档、身份与通知去重历史，因此这些历史表不级联绑定到 `monitors`。
 
-时间线索引在启动时自动补齐，适用于已有 SQLite / MySQL 8.4 数据库：`posts_timeline(length(id), id)` 与 `target_posts_timeline(target, length(post_id), post_id)` 支持全局及单账号倒序读取；字符串 Snowflake ID 按长度再按 ID 排序，保持不同时期 ID 的时间顺序。`posts_first_seen(first_seen)` 支持今日归档统计，`media_status_bytes(status, bytes)` 覆盖媒体数量与空间统计。已有主键、`target_posts_post(post_id)`、媒体状态及账号索引继续保留。首次升级建索引需要数据库 INDEX 权限及一定磁盘空间，时间取决于存量数据。
+时间线索引在启动时自动补齐，适用于已有 SQLite / MySQL 8.4 数据库：`posts_timeline(length(id), id)` 与 `target_posts_timeline(target, length(post_id), post_id)` 支持全局及单账号倒序读取；字符串 Snowflake ID 按长度再按 ID 排序，保持不同时期 ID 的时间顺序。`posts_first_seen(first_seen)` 支持今日归档统计，`media_status_bytes(status, bytes)` 覆盖媒体数量与空间统计。`media_kind(kind, post_id)` 支持按图片/视频类型筛选时直接定位媒体。已有主键、`target_posts_post(post_id)`、媒体状态及账号索引继续保留。首次升级建索引需要数据库 INDEX 权限及一定磁盘空间，时间取决于存量数据。
 
 `/api/posts` 保留 `offset` 兼容入口，同时返回 `next_cursor` 和 `has_more`。页面后续请求使用 `before=<最后一条ID>&count=0`，避免深层 OFFSET 和重复计数；此时 `total=-1`，页面保留首批总数，刷新后重新统计。引用与媒体按页批量读取；普通时间线不展开全库引用，搜索和媒体筛选仅从当前归档范围展开。包含匹配的关键词搜索仍需检查正文，普通 B-tree 索引不能消除任意子串搜索的成本。
 
