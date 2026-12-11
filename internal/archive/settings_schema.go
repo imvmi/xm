@@ -261,6 +261,10 @@ func ensureArchiveIndexes(db *database.DB) error {
 		{"posts_first_seen", "posts", "first_seen"},
 		{"media_status_bytes", "media", "status,bytes"},
 		{"media_post_status", "media", "post_id,status"},
+		// Account statistics only need these columns. A narrow covering index
+		// avoids reading wide posts rows (text and raw JSON) per archived post.
+		{"posts_account_stats", "posts", "id,quote_id,first_seen"},
+		{"media_kind", "media", "kind,post_id"},
 	} {
 		if db.MariaDB && (idx.name == "posts_timeline" || idx.name == "target_posts_timeline") {
 			column := "id"

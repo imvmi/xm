@@ -400,7 +400,7 @@ func (a *App) Handler() http.Handler {
 				return
 			}
 		}
-		if mutation && (strings.HasPrefix(r.URL.Path, "/api/monitors") || strings.HasPrefix(r.URL.Path, "/api/settings") || strings.HasPrefix(r.URL.Path, "/api/migrations")) {
+		if mutation && (strings.HasPrefix(r.URL.Path, "/api/monitors") || strings.HasPrefix(r.URL.Path, "/api/settings") || strings.HasPrefix(r.URL.Path, "/api/migrations") || strings.HasPrefix(r.URL.Path, "/api/media")) {
 			defer a.invalidateStats()
 		}
 		mux.ServeHTTP(w, r)

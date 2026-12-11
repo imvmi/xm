@@ -8,7 +8,11 @@ import (
 	"time"
 )
 
-const statsCacheTTL = 30 * time.Second
+// Archive statistics change only when collection, cleanup, media or settings
+// writes happen, and each of those invalidates the cache explicitly. The TTL is
+// only a safety net, so keep it long enough that UI polling does not repeatedly
+// scan the archive and evict hot timeline pages from a small database cache.
+const statsCacheTTL = 10 * time.Minute
 
 // Cached values are immutable. A single flight runs outside the metadata lock;
 // invalidation never waits for SQL, and waiters can leave when canceled.
