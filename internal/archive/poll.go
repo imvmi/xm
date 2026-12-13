@@ -84,8 +84,9 @@ func cardName(card any) string {
 }
 
 type pollImage struct {
-	choice int
-	url    string
+	choice        int
+	label, url    string
+	width, height int
 }
 
 func parsePollCard(v any) (*Poll, []pollImage) {
@@ -110,9 +111,12 @@ func parsePollCard(v any) (*Poll, []pollImage) {
 			c.Count = 0
 		}
 		for _, suffix := range []string{"_image_original", "_image_x_large", "_image_large", "_image"} {
-			if u := str(at(values[prefix+suffix], "image_value", "url")); strings.HasPrefix(u, "https://") {
+			image := at(values[prefix+suffix], "image_value")
+			if u := str(at(image, "url")); strings.HasPrefix(u, "https://") {
 				c.ImageID = PollChoiceAssetID(i)
-				images = append(images, pollImage{choice: i, url: u})
+				w, _ := at(image, "width").(float64)
+				h, _ := at(image, "height").(float64)
+				images = append(images, pollImage{choice: i, label: c.Label, url: u, width: int(w), height: int(h)})
 				break
 			}
 		}

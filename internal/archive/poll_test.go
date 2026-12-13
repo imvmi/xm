@@ -162,3 +162,20 @@ func TestBackfillPollMediaFromSavedRawJSON(t *testing.T) {
 		t.Fatalf("backfill rows: %v", got)
 	}
 }
+
+func TestResolvedPostIncludesPollChoiceImages(t *testing.T) {
+	r := resolvedPost(parsedPoll(t, pollTweet("400", true)))
+	if len(r.Media) != 2 {
+		t.Fatalf("resolved media: %+v", r.Media)
+	}
+	m := r.Media[0]
+	if m.ID != "poll-1" || m.Kind != "photo" || m.PollChoice != 1 || m.PollLabel != "first" || m.Width != 1440 || m.Height != 2560 || !strings.Contains(m.URL, "/orig1?") || m.PreviewURL != m.URL {
+		t.Fatalf("resolved poll image: %+v", m)
+	}
+	if r.Media[1].PollChoice != 3 {
+		t.Fatalf("resolved poll image: %+v", r.Media[1])
+	}
+	if r := resolvedPost(parsedPoll(t, pollTweet("401", false))); len(r.Media) != 0 {
+		t.Fatalf("text poll resolved media: %+v", r.Media)
+	}
+}
