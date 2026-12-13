@@ -250,14 +250,29 @@ for(const home of [false,true])for(const name of home?homeTimelineTabs:timelineT
 }
 function defaultVideoMuted(){return state.settings?.video_default_muted!==false;}
 function mediaHTML(post) {
-  const done=post.media.filter(m=>m.status==='done');let html='';
+  const done=post.media.filter(m=>m.status==='done'&&!isPollMedia(m));let html='';
   if(done.length){const photosOnly=done.every(m=>m.kind==='photo');html+=`<div class="media-grid ${done.length===1?'single':'media-mosaic'}${photosOnly?' photo-grid':''}" data-media-count="${done.length}"${photosOnly?` data-photo-count="${done.length}"`:''}>`;for(const m of done){const src=`/media/${encodeURIComponent(post.id)}/${encodeURIComponent(m.id)}`+(m.version?'?v='+encodeURIComponent(m.version):'');if(m.kind==='photo')html+=`<button type="button" class="media-button" data-image="${escape(src)}" aria-label="放大 @${escape(post.username)} 的归档图片"><img src="${escape(src)}" loading="lazy" alt="@${escape(post.username)} 的归档图片"></button>`;else html+=videoHTML(post,src);}html+='</div>';}
-  for(const m of post.media.filter(m=>m.status!=='done'))html+=`<div class="media-pending">${icon('image')}<span>${m.kind==='photo'?'图片':'视频'}${m.status==='ignored'?'已忽略（未下载，可在任务详情恢复重试）':m.status==='permanent'?'永久失败（不会自动重试）':m.status==='failed'?'下载失败（等待重试）':'等待下载'}${m.error?' · '+escape(m.error):''}</span></div>`;
+  for(const m of post.media.filter(m=>m.status!=='done'&&!(isPollMedia(m)&&post.poll)))html+=`<div class="media-pending">${icon('image')}<span>${m.kind==='photo'?'图片':'视频'}${m.status==='ignored'?'已忽略（未下载，可在任务详情恢复重试）':m.status==='permanent'?'永久失败（不会自动重试）':m.status==='failed'?'下载失败（等待重试）':'等待下载'}${m.error?' · '+escape(m.error):''}</span></div>`;
   return html;
+}
+const isPollMedia=m=>String(m?.id||'').startsWith('poll-');
+function mediaSrc(post,m){return `/media/${encodeURIComponent(post.id)}/${encodeURIComponent(m.id)}`+(m.version?'?v='+encodeURIComponent(m.version):'');}
+function pollHTML(post){
+ const poll=post.poll;if(!poll||!Array.isArray(poll.choices)||!poll.choices.length)return '';
+ const total=Number(poll.total)||0,top=Math.max(...poll.choices.map(c=>Number(c.count)||0)),ended=poll.final||(poll.ends_at&&new Date(poll.ends_at).getTime()<=Date.now());
+ const media=new Map((post.media||[]).filter(isPollMedia).map(m=>[m.id,m]));
+ const rows=poll.choices.map((c,i)=>{
+  const count=Number(c.count)||0,pct=total?count*100/total:0,label=pct.toFixed(1).replace(/\.0$/,'')+'%',m=c.image_id?media.get(c.image_id):null;
+  let thumb='';
+  if(c.image_id){thumb=m&&m.status==='done'?`<button type="button" class="poll-thumb media-button" data-image="${escape(mediaSrc(post,m))}" aria-label="放大投票选项 ${i+1} 的图片"><img src="${escape(mediaSrc(post,m))}" loading="lazy" alt="投票选项 ${i+1} 的图片"></button>`:`<span class="poll-thumb poll-thumb-pending" title="${escape(m?.status==='failed'||m?.status==='permanent'?'图片下载失败':'图片等待下载')}">${icon('image')}</span>`;}
+  return `<li class="poll-choice${ended&&top>0&&count===top?' leading':''}">${thumb}<div class="poll-bar"><span class="poll-fill" style="width:${pct.toFixed(2)}%"></span><span class="poll-label">${escape(c.label)}</span></div><span class="poll-percent" title="${escape(number(count))} 票">${label}</span></li>`;
+ }).join('');
+ const status=ended?'最终结果':poll.ends_at?'截止 '+escape(date(poll.ends_at)):'进行中';
+ return `<div class="poll" role="group" aria-label="投票"><ol class="poll-choices">${rows}</ol><p class="poll-meta">${escape(number(total))} 次投票 · ${status}</p></div>`;
 }
 function displayPostText(post){
  let text=String(post.text??'').trimEnd();
- const mediaCount=Array.isArray(post.media)?post.media.length:0;
+ const mediaCount=Array.isArray(post.media)?post.media.filter(m=>!String(m?.id||'').startsWith('poll-')).length:0;
  for(let i=0;i<mediaCount;i++){
   const trailingMediaURL=/(?:^|\s+)https?:\/\/t\.co\/[A-Za-z0-9]+$/i.exec(text);
   if(!trailingMediaURL)break;
@@ -310,7 +325,7 @@ function quoteHTML(p,depth=0){
  const q=p.quote;
  const source=`https://x.com/i/status/${encodeURIComponent(q.id)}`;
  const text=displayPostText(q);
- return `<div class="quote-card" data-quote-post="${escape(q.id)}" role="link" tabindex="0" aria-label="查看 @${escape(q.username)} 的引用推文"><div class="quote-content"><div class="quote-heading"><div class="quote-author">${avatar(q.username,'tiny-quote',q.avatar_url||userAvatar(q.username))}<strong>${escape(q.name||q.username)}</strong><a class="quote-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(q.username)} 的这条引用推文">@${escape(q.username)}</a><span>· ${escape(date(q.created_at))}</span></div></div><div class="post-text quote-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(q)}${quoteHTML(q,depth+1)}</div></div>`;
+ return `<div class="quote-card" data-quote-post="${escape(q.id)}" role="link" tabindex="0" aria-label="查看 @${escape(q.username)} 的引用推文"><div class="quote-content"><div class="quote-heading"><div class="quote-author">${avatar(q.username,'tiny-quote',q.avatar_url||userAvatar(q.username))}<strong>${escape(q.name||q.username)}</strong><a class="quote-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(q.username)} 的这条引用推文">@${escape(q.username)}</a><span>· ${escape(date(q.created_at))}</span></div></div><div class="post-text quote-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(q)}${pollHTML(q)}${quoteHTML(q,depth+1)}</div></div>`;
 }
 function postHTML(p,options={}){
  const source=`https://x.com/i/status/${encodeURIComponent(p.id)}`,text=displayPostText(p);
@@ -322,7 +337,7 @@ function postHTML(p,options={}){
  const action=p.has_replies&&!thread?`<div class="reply-preview-actions"><button type="button" class="text-button" data-open-post="${escape(p.id)}">查看回复 <span aria-hidden="true">→</span></button></div>`:'';
  const relation=role==='reply'&&p.reply_to?`<div class="thread-reply-target">回复 <button type="button" class="text-button" data-thread-parent="${escape(p.reply_to)}" aria-label="定位被回复的推文">${p.reply_preview?.username?'@'+escape(p.reply_preview.username):'这条推文'}</button></div>`:'';
  const open=role==='current'?'':` data-open-post="${escape(p.id)}" tabindex="0" aria-label="查看 @${escape(p.username)} 的推文详情"`;
- return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}<div class="post-body">${avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(p.username)} 的这条推文">@${escape(p.username)}</a><span class="timeline-date"> · ${escape(date(p.created_at))}</span></span></div>${p.repost_id?'<span class="badge neutral">转推</span>':''}${bookmarkButton(p)}</div>${relation}<div class="post-main"><div class="post-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
+ return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}<div class="post-body">${avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(p.username)} 的这条推文">@${escape(p.username)}</a><span class="timeline-date"> · ${escape(date(p.created_at))}</span></span></div>${p.repost_id?'<span class="badge neutral">转推</span>':''}${bookmarkButton(p)}</div>${relation}<div class="post-main"><div class="post-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(p)}${pollHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
 }
 let timelinePrefetchTarget=null;
 const timelineObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>{

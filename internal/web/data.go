@@ -68,6 +68,33 @@ func displayCollectionMessage(message string) string {
 }
 
 func migrate(s *archive.Store) error {
+	if err := migrateSchema(s); err != nil {
+		return err
+	}
+	return backfillPollMedia(s.DB)
+}
+
+const pollMediaBackfillKey = "poll_media_backfill_v1"
+
+// backfillPollMedia runs once per database: polls saved by earlier versions
+// keep their card in raw_json, so only their choice images need queuing.
+func backfillPollMedia(db *database.DB) error {
+	if done, err := readState(db, pollMediaBackfillKey); err != nil || done != "" {
+		return err
+	}
+	// An empty archive has nothing to backfill. Leave it without persistent
+	// rows so setup probes and migration targets stay empty.
+	var posts int
+	if err := db.QueryRow("SELECT COUNT(*) FROM (SELECT 1 FROM posts LIMIT 1) p").Scan(&posts); err != nil || posts == 0 {
+		return err
+	}
+	if _, err := archive.BackfillPollMedia(db); err != nil {
+		return err
+	}
+	return setState(db, pollMediaBackfillKey, "1")
+}
+
+func migrateSchema(s *archive.Store) error {
 	if s.DB.Dialect == "mysql" {
 		return MigrateStore(s.DB)
 	}
@@ -221,6 +248,7 @@ type PostView struct {
 	Quote            *PostView     `json:"quote,omitempty"`
 	QuoteUnavailable bool          `json:"quote_unavailable"`
 	Media            []MediaView   `json:"media"`
+	Poll             *archive.Poll `json:"poll,omitempty"`
 }
 type PostList struct {
 	Items      []PostView `json:"items"`
@@ -246,6 +274,7 @@ func scanPost(row scanner) (PostView, error) {
 	p.Bookmarked = p.BookmarkedAt > 0
 	p.SelfReply = p.ReplyTo != "" && p.AuthorID != "" && p.AuthorID == p.ReplyToAuthorID
 	p.Name, _ = archive.AuthorDetails([]byte(raw))
+	p.Poll = archive.ParsePoll([]byte(raw))
 	if p.Name == "" {
 		p.Name = p.Username
 	}

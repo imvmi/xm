@@ -281,6 +281,7 @@ func parsePostDepth(v any, depth int) (Post, error) {
 		}
 		p.Assets = append(p.Assets, a)
 	}
+	p.Assets = append(p.Assets, pollAssets(v)...)
 	if quoted := at(quoteSource, "quoted_status_result", "result"); quoted != nil {
 		if wrapped := at(quoted, "tweet"); wrapped != nil {
 			quoted = wrapped

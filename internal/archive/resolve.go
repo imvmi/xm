@@ -43,6 +43,8 @@ type ResolvedMedia struct {
 	Height     int            `json:"height,omitempty"`
 	DurationMS int64          `json:"duration_ms,omitempty"`
 	Variants   []MediaVariant `json:"variants,omitempty"`
+	PollChoice int            `json:"poll_choice,omitempty"`
+	PollLabel  string         `json:"poll_label,omitempty"`
 }
 
 // ResolvedPost deliberately excludes raw responses and any storage/job metadata.
@@ -121,6 +123,13 @@ func resolvedPost(p Post) ResolvedPost {
 			}
 		}
 		r.Media = append(r.Media, m)
+	}
+	// Poll choice images live in the card, not in the post's media entities.
+	_, images := parsePollCard(raw)
+	for _, image := range images {
+		if link := directMediaURL(image.url); link != "" {
+			r.Media = append(r.Media, ResolvedMedia{ID: PollChoiceAssetID(image.choice), Kind: "photo", URL: link, PreviewURL: link, Width: image.width, Height: image.height, PollChoice: image.choice, PollLabel: image.label})
+		}
 	}
 	if p.Quote != nil {
 		q := resolvedPost(*p.Quote)

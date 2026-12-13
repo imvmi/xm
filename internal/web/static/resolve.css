@@ -38,6 +38,7 @@
 .resolve-media-title{display:flex;justify-content:space-between;align-items:baseline;gap:10px;margin-bottom:14px}
 .resolve-media-title h3{font-size:14px}
 .resolve-media-title span{font-size:12px;color:var(--muted)}
+.resolve-poll-label{font-size:13px;color:var(--muted);margin:-8px 0 14px;overflow-wrap:anywhere}
 .resolve-media-info label{display:block;font-size:12px;color:var(--muted);margin:12px 0 6px}
 .resolve-media-info select{width:100%;margin:0;font-size:13px;min-height:40px}
 .resolve-media-info textarea{display:block;width:100%;resize:vertical;min-height:74px;font-size:12px;line-height:1.6;padding:10px;margin:0;overflow-wrap:anywhere;background:var(--surface-raised);border-color:var(--line)}
