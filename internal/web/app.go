@@ -51,6 +51,8 @@ type App struct {
 	cacheDiskAvailable func(string) (uint64, error)
 	writeGate          sync.RWMutex
 	maintenance        atomic.Bool
+	updateHold         atomic.Bool // stop starting collection jobs before an update restart
+	updater            *updater
 	migrations         *migrationManager
 	restart            chan struct{}
 	userStatsCache     statsCache[[]ArchiveUserStats]
@@ -89,6 +91,7 @@ func New(path string, cfg archive.Config, s *archive.Store, secure bool) (*App, 
 	a.scheduler = newScheduler(a)
 	a.notifier = newNotifier(a)
 	a.restart = make(chan struct{}, 1)
+	a.updater = newUpdater(a)
 	a.migrations, err = newMigrationManager(a)
 	if err != nil {
 		return nil, err
@@ -238,6 +241,11 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("GET /docs/api", a.apiDocs)
 	mux.HandleFunc("GET /docs/api/openapi.json", a.apiOpenAPI)
 	mux.HandleFunc("GET /api/settings", a.settings)
+	mux.HandleFunc("GET /api/update", a.updateStatus)
+	mux.HandleFunc("PUT /api/update", a.saveUpdateSettings)
+	mux.HandleFunc("POST /api/update/check", a.checkUpdate)
+	mux.HandleFunc("POST /api/update/install", a.installUpdate)
+	mux.HandleFunc("POST /api/update/cancel", a.cancelUpdate)
 	mux.HandleFunc("PUT /api/settings", a.updateSettings)
 	mux.HandleFunc("POST /api/settings/cleanup", a.cleanupData)
 	mux.HandleFunc("GET /api/settings/avatars", a.avatarSettings)

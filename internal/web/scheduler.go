@@ -151,7 +151,7 @@ func (s *Scheduler) waitBetweenJobs(ctx context.Context, completedAt time.Time) 
 		s.mu.Unlock()
 	}()
 	for {
-		if s.app.maintenance.Load() {
+		if s.app.maintenance.Load() || s.app.updateHold.Load() {
 			return false
 		}
 		interval := s.app.Config().QueueInterval
@@ -219,6 +219,10 @@ func (s *Scheduler) step(ctx context.Context) (bool, error) {
 		s.mu.Lock()
 		s.recovery = nil
 		s.mu.Unlock()
+	}
+	if a.updateHold.Load() {
+		a.changeMu.Unlock()
+		return false, nil
 	}
 	gates, err := loadSchedulerState(a.store.DB)
 	if err != nil {
@@ -380,7 +384,7 @@ func (s *Scheduler) step(ctx context.Context) (bool, error) {
 	lastFinished := s.lastTaskFinish()
 	needInterval := !lastFinished.IsZero()
 	for _, queued := range jobs {
-		if ctx.Err() != nil || a.maintenance.Load() {
+		if ctx.Err() != nil || a.maintenance.Load() || a.updateHold.Load() {
 			interrupted = true
 			break
 		}

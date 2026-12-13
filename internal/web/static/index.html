@@ -129,7 +129,7 @@
       <section id="view-settings" class="view management-view" hidden>
         <div class="page-heading"><div><h1>设置</h1><p>管理认证、爬虫、时间线、数据与外部访问凭据。</p></div></div>
         <p id="settings-draft-notice" class="notice" role="status" hidden>有未保存修改。切换页面会保留草稿，刷新或关闭页面前请保存。</p>
-        <div class="settings-tabs" role="tablist" aria-label="设置分类"><button type="button" role="tab" id="settings-tab-account" aria-controls="settings-account" aria-selected="true" data-settings-tab="account">认证</button><button type="button" role="tab" id="settings-tab-collection" aria-controls="settings-collection" aria-selected="false" data-settings-tab="collection" tabindex="-1">爬虫</button><button type="button" role="tab" id="settings-tab-display" aria-controls="settings-display" aria-selected="false" data-settings-tab="display" tabindex="-1">时间线</button><button type="button" role="tab" id="settings-tab-data" aria-controls="settings-data" aria-selected="false" data-settings-tab="data" tabindex="-1">数据</button><button type="button" role="tab" id="settings-tab-credentials" aria-controls="settings-credentials" aria-selected="false" data-settings-tab="credentials" tabindex="-1">凭据</button></div>
+        <div class="settings-tabs" role="tablist" aria-label="设置分类"><button type="button" role="tab" id="settings-tab-account" aria-controls="settings-account" aria-selected="true" data-settings-tab="account">认证</button><button type="button" role="tab" id="settings-tab-collection" aria-controls="settings-collection" aria-selected="false" data-settings-tab="collection" tabindex="-1">爬虫</button><button type="button" role="tab" id="settings-tab-display" aria-controls="settings-display" aria-selected="false" data-settings-tab="display" tabindex="-1">时间线</button><button type="button" role="tab" id="settings-tab-data" aria-controls="settings-data" aria-selected="false" data-settings-tab="data" tabindex="-1">数据</button><button type="button" role="tab" id="settings-tab-credentials" aria-controls="settings-credentials" aria-selected="false" data-settings-tab="credentials" tabindex="-1">凭据</button><button type="button" role="tab" id="settings-tab-update" aria-controls="settings-update" aria-selected="false" data-settings-tab="update" tabindex="-1">更新</button></div>
         <section id="settings-account" class="settings-section" role="tabpanel" aria-labelledby="settings-tab-account">
           <div class="panel"><div class="panel-heading"><div><h2>系统登录</h2><p>设置 XM 管理员登录后的有效期。</p></div></div><div class="panel-body">
             <form id="session-settings-form"><label for="session-ttl-seconds">系统登录有效期</label><select id="session-ttl-seconds" aria-describedby="session-ttl-help"><option value="3600">1 小时</option><option value="43200" selected>12 小时（默认）</option><option value="86400">1 天</option><option value="604800">7 天</option><option value="2592000">30 天</option></select>
@@ -411,6 +411,22 @@
           </form></div></div>
           <div class="panel"><div class="panel-heading"><div><h2>API 操作记录</h2><p>最近 100 条管理及外部写入操作；最多保留 1000 条或 30 天。</p></div></div><div id="credential-audit" class="panel-body"></div></div>
         </section>
+        <section id="settings-update" class="settings-section" role="tabpanel" aria-labelledby="settings-tab-update" hidden>
+          <div class="panel"><div class="panel-heading"><div><h2>程序更新</h2><p>从 GitHub Releases 下载新版本，校验后替换程序并自动重启服务。</p></div><a id="update-release-link" class="button secondary" href="https://github.com/imvmi/xm/releases" target="_blank" rel="noopener">查看发布页 ↗</a></div><div class="panel-body">
+            <dl class="update-versions"><div><dt>当前版本</dt><dd id="update-current">—</dd></div><div><dt>最新版本</dt><dd id="update-latest">尚未检查</dd></div></dl>
+            <p id="update-unsupported" class="notice" role="status" hidden></p>
+            <p id="update-status" class="field-help" role="status" aria-live="polite"></p>
+            <ul id="update-waiting" class="update-waiting" hidden></ul>
+            <div class="form-actions"><button id="update-check" type="button" class="button secondary">检查更新</button><button id="update-install" type="button" class="button primary" hidden>立即更新</button><button id="update-cancel" type="button" class="button secondary" hidden>取消更新</button></div>
+            <details id="update-notes-box" hidden><summary>更新说明</summary><pre id="update-notes" class="update-notes"></pre></details>
+          </div></div>
+          <div class="panel"><div class="panel-heading"><div><h2>自动更新</h2><p>每 6 小时检查一次，有新版本时自动下载安装。</p></div></div><div class="panel-body">
+            <label class="check-label"><input id="update-auto" type="checkbox" aria-describedby="update-auto-help">自动下载并安装新版本</label>
+            <p id="update-auto-help" class="field-help">下载后会校验 SHA-256，并试运行新程序确认版本。之后暂停启动新任务，等正在执行的采集任务、数据迁移和链接解析结束，再替换程序并重启；排队中的任务在重启后继续执行。</p>
+            <p class="field-help">重启在原进程内完成（Linux / macOS 进程号不变），supervisord、systemd 等进程管理器不会把它视为退出。原程序保留为同目录下的 <code>xm.old</code>，可用于手动回退，下次更新时覆盖。重启后需要重新登录。程序所在目录需要可写；访问 GitHub 时使用「爬虫」中配置的代理。新版本可能升级数据库结构，重要数据请定期备份。</p>
+            <p id="update-auto-result" class="field-help" role="status" aria-live="polite"></p>
+          </div></div>
+        </section>
         <section id="settings-cleanup" class="settings-section" role="tabpanel" aria-label="清理历史记录" hidden>
           <div class="panel"><div class="panel-heading"><div><h2>清理历史记录</h2><p>删除通知与任务的历史记录，释放可复用的数据库空间。</p></div></div><div class="panel-body">
             <label class="check-label"><input id="data-cleanup-notifications" type="checkbox" checked aria-describedby="data-cleanup-notifications-help">通知的最近发送记录</label>
@@ -443,6 +459,7 @@
 <link rel="stylesheet" href="/assets/migrations.css"><script defer src="/assets/migrations.js"></script><script defer src="/assets/data-cleanup.js"></script>
 <link rel="stylesheet" href="/assets/credentials.css"><script defer src="/assets/credentials.js"></script>
 <link rel="stylesheet" href="/assets/resolve.css"><script defer src="/assets/resolve.js"></script>
+<link rel="stylesheet" href="/assets/update.css"><script defer src="/assets/update.js"></script>
 <div class="pwa-notices">
   <section id="pwa-offline" class="pwa-notice" role="status" hidden><strong>网络已断开</strong><p>当前内容暂时保留，刷新、搜索和保存需要恢复连接。</p></section>
   <section id="pwa-update" class="pwa-notice" role="status" hidden><strong>新版本已准备好</strong><p>请先保存正在编辑的设置，再刷新应用。</p><div class="pwa-notice-actions"><button id="pwa-update-button" type="button" class="button primary">刷新并更新</button><button id="pwa-update-later" type="button" class="button secondary">稍后再说</button></div></section>

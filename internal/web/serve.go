@@ -37,10 +37,13 @@ func Serve(ctx context.Context, path string, cfg archive.Config, s *archive.Stor
 	workerErr := make(chan error, 1)
 	go func() { serverErr <- server.Serve(l) }()
 	go func() { workerErr <- a.runWorkers(ctx) }()
+	go a.updater.Run(ctx)
 	select {
 	case <-ctx.Done():
 	case <-a.restart:
 		err = ErrMigrationRestart
+	case <-a.updater.restart:
+		err = ErrUpdateRestart
 	case err = <-serverErr:
 	case err = <-workerErr:
 		cancel()

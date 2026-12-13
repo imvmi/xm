@@ -21,8 +21,15 @@ trap 'rm -rf -- "$staging_dir"' EXIT
 
 binary=xm
 if [[ "$release_os" == windows ]]; then binary=xm.exe; fi
+# RELEASE_VERSION (the release tag) is embedded so the in-app updater can
+# compare versions and confirm a downloaded binary before installing it.
+release_version=${RELEASE_VERSION:-}
+if [[ -n "$release_version" && ! "$release_version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+  echo "RELEASE_VERSION must look like v1.2.3: $release_version" >&2
+  exit 1
+fi
 CGO_ENABLED=0 GOOS="$release_os" GOARCH="$release_arch" GOAMD64=v1 \
-  go build -trimpath -ldflags='-s -w' -o "$staging_dir/$binary" ./cmd/xm
+  go build -trimpath -ldflags="-s -w -X xm/internal/web.Version=$release_version" -o "$staging_dir/$binary" ./cmd/xm
 cp README.md "$staging_dir/"
 cp -R docs "$staging_dir/"
 

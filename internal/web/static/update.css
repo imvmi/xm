@@ -1,0 +1,9 @@
+.update-versions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin:0 0 18px}
+.update-versions div{border:1px solid var(--line);border-radius:8px;padding:12px 14px;background:var(--surface-raised)}
+.update-versions dt{font-size:11px;color:var(--muted)}
+.update-versions dd{margin:4px 0 0;font-size:16px;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.update-waiting{margin:0 0 18px;padding-left:20px;font-size:12px;color:var(--muted)}
+.update-notes{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:320px;overflow:auto;margin:10px 0 0}
+#settings-update .panel+.panel{margin-top:22px}
+#update-notes-box{margin-top:18px}
+@media (max-width:640px){.update-versions{grid-template-columns:1fr}}
