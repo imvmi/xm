@@ -25,7 +25,7 @@ func TestCollectionSettingsValidationAndSchedule(t *testing.T) {
 		{"max_scrolls": 4}, {"max_scrolls": 501}, {"scroll_delay_seconds": 0}, {"scroll_delay_seconds": 31}, {"scroll_jitter_seconds": -1}, {"scroll_jitter_seconds": 5}, {"scroll_delay_seconds": 4, "scroll_jitter_seconds": 4},
 		{"timeline_idle_seconds": 9}, {"timeline_idle_seconds": 121}, {"known_boundary_posts": 2}, {"known_boundary_posts": 51},
 		{"collection_timeout_seconds": 300}, // Removed setting must not silently accept an ineffective timeout.
-		{"request_budget_mode": "unsafe"}, {"rate_limit_mode": "none"}, {"rate_limit_mode": "turbo"}, {"request_timeout_seconds": 9}, {"request_timeout_seconds": 301},
+		{"request_budget_mode": "unsafe"}, {"rate_limit_mode": "none"}, {"rate_limit_mode": "turbo"}, {"request_timeout_seconds": 9}, {"request_timeout_seconds": 1801},
 		{"max_media_bytes": (1 << 20) - 1}, {"max_media_bytes": int64(10<<30) + 1},
 		{"browser_max_age_seconds": 3599}, {"browser_max_age_seconds": 86401}, {"browser_max_tasks": 9}, {"browser_max_tasks": 1001},
 		{"media_retry_initial_seconds": 59}, {"media_retry_initial_seconds": 86401}, {"media_retry_initial_seconds": 600, "media_retry_max_seconds": 599}, {"media_retry_max_seconds": 604801},
@@ -38,7 +38,7 @@ func TestCollectionSettingsValidationAndSchedule(t *testing.T) {
 	before := time.Now().Unix()
 	ok(t, b.request("PUT", "/api/settings", map[string]any{"default_interval_seconds": 7200, "queue_interval_seconds": 30}, "http://localhost", true), 200)
 	ok(t, b.request("PUT", "/api/settings", map[string]any{"scroll_delay_seconds": 4, "scroll_jitter_seconds": 1, "timeline_idle_seconds": 40, "known_boundary_posts": 12}, "http://localhost", true), 200)
-	ok(t, b.request("PUT", "/api/settings", map[string]any{"rate_limit_mode": "fast", "request_timeout_seconds": 90, "max_media_bytes": 1024 << 20, "browser_max_age_seconds": 12 * 3600, "browser_max_tasks": 250, "media_retry_initial_seconds": 10 * 60, "media_retry_max_seconds": 48 * 3600}, "http://localhost", true), 200)
+	ok(t, b.request("PUT", "/api/settings", map[string]any{"rate_limit_mode": "fast", "request_timeout_seconds": 1800, "max_media_bytes": 1024 << 20, "browser_max_age_seconds": 12 * 3600, "browser_max_tasks": 250, "media_retry_initial_seconds": 10 * 60, "media_retry_max_seconds": 48 * 3600}, "http://localhost", true), 200)
 	var next int64
 	if err := a.store.DB.QueryRow("SELECT next_run FROM monitors WHERE username='alice'").Scan(&next); err != nil || next < before+7200 || next > time.Now().Unix()+7200 {
 		t.Fatal(next, err)
@@ -47,7 +47,7 @@ func TestCollectionSettingsValidationAndSchedule(t *testing.T) {
 		t.Fatal(next, err)
 	}
 	loaded, err := a.store.LoadSettings(a.Config())
-	if err != nil || loaded.RequestInterval != 5 || loaded.RequestJitter != 0 || loaded.DefaultInterval != 7200 || loaded.QueueInterval != 30 || loaded.MaxPostsPerRun != 1000 || loaded.PageBudget != 15 || loaded.MaxScrolls != 40 || loaded.ScrollDelay != 4 || loaded.ScrollJitter != 1 || loaded.TimelineIdleSeconds != 40 || loaded.KnownBoundaryPosts != 12 || loaded.RequestBudgetMode != "balanced" || loaded.RateLimitMode != "fast" || loaded.RequestTimeout != 90 || loaded.MaxMediaBytes != 1024<<20 || loaded.BrowserMaxAge != 12*3600 || loaded.BrowserMaxTasks != 250 || loaded.MediaRetryInitial != 10*60 || loaded.MediaRetryMax != 48*3600 {
+	if err != nil || loaded.RequestInterval != 5 || loaded.RequestJitter != 0 || loaded.DefaultInterval != 7200 || loaded.QueueInterval != 30 || loaded.MaxPostsPerRun != 1000 || loaded.PageBudget != 15 || loaded.MaxScrolls != 40 || loaded.ScrollDelay != 4 || loaded.ScrollJitter != 1 || loaded.TimelineIdleSeconds != 40 || loaded.KnownBoundaryPosts != 12 || loaded.RequestBudgetMode != "balanced" || loaded.RateLimitMode != "fast" || loaded.RequestTimeout != 1800 || loaded.MaxMediaBytes != 1024<<20 || loaded.BrowserMaxAge != 12*3600 || loaded.BrowserMaxTasks != 250 || loaded.MediaRetryInitial != 10*60 || loaded.MediaRetryMax != 48*3600 {
 		t.Fatal(loaded, err)
 	}
 }

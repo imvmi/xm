@@ -206,7 +206,7 @@
                 <p class="field-help">默认周期用于跟随全局的账号；账号也可单独设置周期。修改默认周期只重新安排跟随全局的账号；账号间隔设为 0 时，上一任务结束后立即开始下一任务。</p>
               </section>
               <details id="crawler-network" class="advanced-settings" data-settings-group="network"><summary>网络与限流 <span id="network-summary" class="group-summary"></span></summary>
-                <p class="field-help">控制 XM 发出的网络请求，以及遇到 X 限流后的暂停时间。</p><label for="request-timeout">XM 单次网络请求超时（秒）</label><input id="request-timeout" type="number" min="10" max="300" step="1" required value="300">
+                <p class="field-help">控制 XM 发出的网络请求，以及遇到 X 限流后的暂停时间。</p><label for="request-timeout">XM 单次网络请求超时（秒）</label><input id="request-timeout" type="number" min="10" max="1800" step="1" required value="300">
                 <label for="rate-limit-mode">遇到 X 限流后的等待策略</label><select id="rate-limit-mode"><option value="conservative">保守 · 基础等待 30 分钟</option><option value="balanced">均衡 · 基础等待 15 分钟</option><option value="fast">快速 · 基础等待 5 分钟</option></select>
                 <p class="field-help">X 返回限流后才开始冷却。实际等待还受自动采集周期、连续限流次数及 X 指定时间影响；手动任务也需要等待。</p>
                 <button class="text-button" type="button" data-default-group="network">填入本组默认值</button>
