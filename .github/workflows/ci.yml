@@ -71,6 +71,7 @@ jobs:
         env:
           RELEASE_OS: ${{ matrix.goos }}
           RELEASE_ARCH: ${{ matrix.goarch }}
+          RELEASE_VERSION: ${{ inputs.tag || github.ref_name }}
         run: bash .github/scripts/package-release.sh "$RELEASE_OS" "$RELEASE_ARCH"
       - uses: actions/upload-artifact@v4
         with:

@@ -729,6 +729,7 @@ function selectSettingsTab(name,focus=false){
   $('settings-'+button.dataset.settingsTab).hidden=!selected;
   if(selected&&focus)button.focus();
  }
+ if(name==='update'&&typeof refreshUpdate==='function')refreshUpdate();
 }
 for(const button of document.querySelectorAll('[data-settings-tab]')){
  button.addEventListener('click',()=>selectSettingsTab(button.dataset.settingsTab));

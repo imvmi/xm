@@ -27,6 +27,7 @@ const usage = `XM — 个人 X 采集验证程序（Go + SQLite/MySQL + Chrome�
   xm migrate-mysql -config mysql-config.yaml -source data/xm.db
   xm list          [-config config.yaml] [-user alice] [-limit 20]
   xm serve         [-config config.yaml] [-listen 127.0.0.1:8080] [-secure-cookie]
+  xm version
 
 collect 对每个账号最多采集 limit 条，图片和最高码率 MP4 保存到配置的本地、WebDAV 或 S3 存储。
 Cookie 文件支持 Cookie 请求头、JSON 映射/数组、Netscape；-file - 从标准输入导入。
@@ -41,6 +42,15 @@ func main() {
 		err := run(ctx, os.Args[1:])
 		if errors.Is(err, web.ErrMigrationRestart) && ctx.Err() == nil {
 			continue
+		}
+		if errors.Is(err, web.ErrUpdateRestart) && ctx.Err() == nil {
+			// run has released the worker lock and closed the database. On Unix
+			// this execs in place (same PID); on Windows it starts the new binary.
+			if err = web.RestartUpdated(); err != nil {
+				fmt.Fprintln(os.Stderr, "错误: 更新后重启失败:", err)
+				os.Exit(1)
+			}
+			return
 		}
 		if err != nil && !errors.Is(err, context.Canceled) {
 			fmt.Fprintln(os.Stderr, "错误:", err)
@@ -58,6 +68,14 @@ func run(ctx context.Context, args []string) error {
 		return nil
 	}
 	command := args[0]
+	if command == "version" || command == "-version" || command == "--version" {
+		if web.Version == "" {
+			fmt.Println("dev")
+		} else {
+			fmt.Println(web.Version)
+		}
+		return nil
+	}
 	f := flag.NewFlagSet(command, flag.ContinueOnError)
 	configPath := f.String("config", "config.yaml", "配置文件")
 	var file, users, user, source *string
