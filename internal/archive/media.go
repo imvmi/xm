@@ -53,7 +53,7 @@ func (e *MediaDownloadError) Error() string {
 
 func DownloadPending(ctx context.Context, s *Store, cfg Config, target string, verify bool) (DownloadSummary, error) {
 	var summary DownloadSummary
-	c, err := HTTPClient(cfg.Proxy, time.Duration(cfg.RequestTimeout)*time.Second)
+	c, err := DownloadHTTPClient(cfg.Proxy, time.Duration(cfg.RequestTimeout)*time.Second)
 	if err != nil {
 		return summary, err
 	}

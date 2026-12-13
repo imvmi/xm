@@ -62,7 +62,7 @@ func avatarURL(raw string) (*url.URL, error) {
 // DownloadAvatar caches a public profile image locally. It never sends the X
 // account Cookie or an Authorization header to the image host.
 func DownloadAvatar(ctx context.Context, cfg Config, p Profile) error {
-	client, err := HTTPClient(cfg.Proxy, time.Duration(cfg.RequestTimeout)*time.Second)
+	client, err := DownloadHTTPClient(cfg.Proxy, time.Duration(cfg.RequestTimeout)*time.Second)
 	if err != nil {
 		return err
 	}

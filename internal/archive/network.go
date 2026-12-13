@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/net/proxy"
@@ -236,4 +237,82 @@ func NetworkError(err error) error {
 		return errors.New("请求超时，请检查网络或代理")
 	}
 	return errors.New("网络请求失败，请检查代理、DNS、TLS 和连接状态")
+}
+
+// downloadStallLimit caps how long a file download may receive no bytes before
+// it is treated as stalled. Shorter request timeouts shorten it as well.
+const downloadStallLimit = 60 * time.Second
+
+// DownloadHTTPClient is for file downloads (media, avatars). Unlike HTTPClient it
+// has no total time cap, so a slow transfer that keeps moving is never killed.
+// Instead, connecting and waiting for response headers are bounded by timeout,
+// and the body fails once no bytes arrive for the stall window.
+func DownloadHTTPClient(rawProxy string, timeout time.Duration) (*http.Client, error) {
+	c, err := HTTPClient(rawProxy, timeout)
+	if err != nil {
+		return nil, err
+	}
+	t := c.Transport.(*http.Transport)
+	t.ResponseHeaderTimeout = timeout
+	if t.TLSHandshakeTimeout <= 0 || t.TLSHandshakeTimeout > timeout {
+		t.TLSHandshakeTimeout = timeout
+	}
+	c.Timeout = 0
+	c.Transport = &stallTransport{base: t, stall: min(timeout, downloadStallLimit)}
+	return c, nil
+}
+
+type stallTransport struct {
+	base  *http.Transport
+	stall time.Duration
+}
+
+func (s *stallTransport) CloseIdleConnections() { s.base.CloseIdleConnections() }
+
+func (s *stallTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	ctx, cancel := context.WithCancel(req.Context())
+	resp, err := s.base.RoundTrip(req.WithContext(ctx))
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	b := &stallBody{body: resp.Body, cancel: cancel}
+	b.timer = time.AfterFunc(s.stall, func() { b.stalled.Store(true); cancel() })
+	b.stall = s.stall
+	resp.Body = b
+	return resp, nil
+}
+
+// downloadStalledError is a net.Error timeout so NetworkError reports it as a
+// timeout rather than as a user cancellation.
+type downloadStalledError struct{}
+
+func (downloadStalledError) Error() string   { return "下载长时间未收到数据" }
+func (downloadStalledError) Timeout() bool   { return true }
+func (downloadStalledError) Temporary() bool { return true }
+
+type stallBody struct {
+	body    io.ReadCloser
+	cancel  context.CancelFunc
+	timer   *time.Timer
+	stall   time.Duration
+	stalled atomic.Bool
+}
+
+func (b *stallBody) Read(p []byte) (int, error) {
+	n, err := b.body.Read(p)
+	if b.stalled.Load() {
+		return n, downloadStalledError{}
+	}
+	if n > 0 {
+		b.timer.Reset(b.stall)
+	}
+	return n, err
+}
+
+func (b *stallBody) Close() error {
+	b.timer.Stop()
+	err := b.body.Close()
+	b.cancel()
+	return err
 }

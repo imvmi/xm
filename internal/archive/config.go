@@ -285,8 +285,8 @@ func ValidateMediaDisplay(c Config) error {
 }
 
 func ValidateOperationalTuning(c Config) error {
-	if c.RequestTimeout < 10 || c.RequestTimeout > 300 {
-		return errors.New("网络请求超时必须为 10～300 秒")
+	if c.RequestTimeout < 10 || c.RequestTimeout > 1800 {
+		return errors.New("网络请求超时必须为 10～1800 秒")
 	}
 	if c.MaxMediaBytes < 1<<20 || c.MaxMediaBytes > 10<<30 {
 		return errors.New("单媒体文件上限必须为 1 MiB～10 GiB")

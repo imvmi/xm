@@ -192,7 +192,7 @@
               <p class="crawler-flow-result"><svg aria-hidden="true"><use href="#i-refresh"/></svg><span>本轮结束后记录结果，再按计划处理后续任务。推文已保存时，媒体仍可能处于等待下载或重试状态。</span></p>
               <div class="crawler-flow-shortcuts" aria-label="相关设置"><span>其他相关设置</span><button type="button" class="text-button" data-crawler-target="crawler-network">请求超时与限流</button><button type="button" class="text-button" data-crawler-target="crawler-lifetime">任务时限</button><button type="button" class="text-button" data-crawler-target="crawler-connection">本地 / CDP 连接</button><button type="button" class="text-button" data-crawler-target="crawler-proxy">网络代理</button></div>
               <details class="crawler-flow-help"><summary>几个“等待时间”有什么区别？失败后会怎样？</summary>
-                <dl><div><dt>自动采集周期</dt><dd>同一账号多久检查一次；账号间隔控制前一个任务结束后，多久开始下一个。</dd></div><div><dt>滚动等待</dt><dd>Chrome 读取一批内容后，多久继续向下滚动。</dd></div><div><dt>请求超时 / 任务时限</dt><dd>请求超时限制 XM 的一次网络请求；任务时限限制整个账号任务，包含页面采集和媒体处理。</dd></div><div><dt>限流冷却 / 媒体重试</dt><dd>X 限流后暂停采集一段时间；媒体临时失败则等待后续任务重试。清除等待只取消 XM 的等待限制，不会立即下载，也不能解除 X 的限制。</dd></div></dl>
+                <dl><div><dt>自动采集周期</dt><dd>同一账号多久检查一次；账号间隔控制前一个任务结束后，多久开始下一个。</dd></div><div><dt>滚动等待</dt><dd>Chrome 读取一批内容后，多久继续向下滚动。</dd></div><div><dt>请求超时 / 任务时限</dt><dd>请求超时限制 XM 的一次网络请求（文件下载只限制连接和等待响应，传输中按无数据时长判定卡住）；任务时限限制整个账号任务，包含页面采集和媒体处理。</dd></div><div><dt>限流冷却 / 媒体重试</dt><dd>X 限流后暂停采集一段时间；媒体临时失败则等待后续任务重试。清除等待只取消 XM 的等待限制，不会立即下载，也不能解除 X 的限制。</dd></div></dl>
                 <p>已保存的内容会保留。可在「任务」查看错误详情；被删除或禁用的媒体，可在详情中手动忽略，避免持续提示未完成。</p>
               </details>
             </div>
@@ -206,7 +206,7 @@
                 <p class="field-help">默认周期用于跟随全局的账号；账号也可单独设置周期。修改默认周期只重新安排跟随全局的账号；账号间隔设为 0 时，上一任务结束后立即开始下一任务。</p>
               </section>
               <details id="crawler-network" class="advanced-settings" data-settings-group="network"><summary>网络与限流 <span id="network-summary" class="group-summary"></span></summary>
-                <p class="field-help">控制 XM 发出的网络请求，以及遇到 X 限流后的暂停时间。</p><label for="request-timeout">XM 单次网络请求超时（秒）</label><input id="request-timeout" type="number" min="10" max="300" step="1" required value="300">
+                <p class="field-help">控制 XM 发出的网络请求，以及遇到 X 限流后的暂停时间。</p><label for="request-timeout">XM 单次网络请求超时（秒）</label><input id="request-timeout" type="number" min="10" max="1800" step="1" required value="300">
                 <label for="rate-limit-mode">遇到 X 限流后的等待策略</label><select id="rate-limit-mode"><option value="conservative">保守 · 基础等待 30 分钟</option><option value="balanced">均衡 · 基础等待 15 分钟</option><option value="fast">快速 · 基础等待 5 分钟</option></select>
                 <p class="field-help">X 返回限流后才开始冷却。实际等待还受自动采集周期、连续限流次数及 X 指定时间影响；手动任务也需要等待。</p>
                 <button class="text-button" type="button" data-default-group="network">填入本组默认值</button>
