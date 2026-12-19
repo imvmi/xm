@@ -26,7 +26,7 @@ func (s *Store) IgnoredMedia(target string) (int, error) {
 // MediaProblems returns current unresolved and manually ignored media, including
 // quoted posts. It deliberately omits source URLs and storage credentials.
 func (s *Store) MediaProblems(ctx context.Context, target string, limit, offset int) ([]MediaProblem, int, error) {
-	where := " FROM media WHERE status<>'done'" + targetMediaFilter
+	where := " FROM media WHERE status NOT IN ('done','deleted')" + targetMediaFilter
 	var total int
 	if err := s.DB.QueryRowContext(ctx, "SELECT COUNT(*)"+where, target).Scan(&total); err != nil {
 		return nil, 0, err
@@ -48,6 +48,7 @@ func (s *Store) MediaProblems(ctx context.Context, target string, limit, offset 
 }
 
 var ErrMediaAlreadySaved = errors.New("媒体已经保存成功，无需忽略或重试")
+var ErrMediaDeleted = errors.New("所属推文已删除，媒体不能再忽略或重试")
 
 // SetMediaIgnored must be called while collection is idle. The account scope
 // protects against editing an unrelated file through another run's dialog.
@@ -60,12 +61,15 @@ func (s *Store) SetMediaIgnored(target, postID, mediaID string, ignore bool) err
 	if current == "done" {
 		return ErrMediaAlreadySaved
 	}
+	if current == "deleted" {
+		return ErrMediaDeleted
+	}
 	status := "pending"
 	if ignore {
 		status = "ignored"
 	}
 	// Preserve the original error, attempts, URL, and any local staging file.
-	result, err := s.DB.Exec("UPDATE media SET status=?,next_attempt=0,updated_at=? WHERE status<>'done' AND post_id=? AND media_id=?"+targetMediaFilter, status, now(), postID, mediaID, target)
+	result, err := s.DB.Exec("UPDATE media SET status=?,next_attempt=0,updated_at=? WHERE status NOT IN ('done','deleted') AND post_id=? AND media_id=?"+targetMediaFilter, status, now(), postID, mediaID, target)
 	if err != nil {
 		return err
 	}

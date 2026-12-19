@@ -237,8 +237,33 @@ func ensureRunJobColumn(db *database.DB) error {
 	_, err = db.Exec("ALTER TABLE runs ADD COLUMN job_id BIGINT NOT NULL DEFAULT 0")
 	return err
 }
+
+// hidden_at marks a post deleted from the archive UI. The row stays so later
+// collection cannot re-add the post or download its removed media again.
+func ensurePostHiddenColumn(db *database.DB) error {
+	rows, err := db.Query("SELECT * FROM posts WHERE 1=0")
+	if err != nil {
+		return err
+	}
+	columns, err := rows.Columns()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, column := range columns {
+		if column == "hidden_at" {
+			return nil
+		}
+	}
+	_, err = db.Exec("ALTER TABLE posts ADD COLUMN hidden_at BIGINT NOT NULL DEFAULT 0")
+	return err
+}
+
 func ensureArchiveIndexes(db *database.DB) error {
 	if err := ensureReplyMetadata(db); err != nil {
+		return err
+	}
+	if err := ensurePostHiddenColumn(db); err != nil {
 		return err
 	}
 	for _, idx := range []struct{ name, table, columns string }{
@@ -265,6 +290,7 @@ func ensureArchiveIndexes(db *database.DB) error {
 		// avoids reading wide posts rows (text and raw JSON) per archived post.
 		{"posts_account_stats", "posts", "id,quote_id,first_seen"},
 		{"media_kind", "media", "kind,post_id"},
+		{"posts_hidden", "posts", "hidden_at"},
 	} {
 		if db.MariaDB && (idx.name == "posts_timeline" || idx.name == "target_posts_timeline") {
 			column := "id"

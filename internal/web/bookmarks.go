@@ -89,7 +89,7 @@ func listBookmarkedPosts(ctx context.Context, db *database.DB, target, query, ki
 	result := PostList{Items: []PostView{}, Offset: offset, Limit: limit, Total: -1}
 	args := []any{}
 	from := " FROM post_bookmarks b JOIN posts p ON p.id=b.post_id"
-	where := " WHERE 1=1"
+	where := " WHERE p.hidden_at=0"
 	if target != "" {
 		// MariaDB cannot correlate the recursive anchor, so start from the
 		// account's posts. Other engines walk backwards from each bookmark.

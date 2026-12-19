@@ -86,7 +86,7 @@ func (a *App) manageRunMedia(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err != nil {
-		if errors.Is(err, archive.ErrMediaAlreadySaved) {
+		if errors.Is(err, archive.ErrMediaAlreadySaved) || errors.Is(err, archive.ErrMediaDeleted) {
 			problem(w, 409, err.Error())
 		} else {
 			problem(w, 500, "更新媒体状态失败")

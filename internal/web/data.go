@@ -247,6 +247,8 @@ type PostView struct {
 	QuoteID          string        `json:"quote_id"`
 	Quote            *PostView     `json:"quote,omitempty"`
 	QuoteUnavailable bool          `json:"quote_unavailable"`
+	QuoteDeleted     bool          `json:"quote_deleted,omitempty"`
+	HiddenAt         int64         `json:"-"`
 	Media            []MediaView   `json:"media"`
 	Poll             *archive.Poll `json:"poll,omitempty"`
 }
@@ -265,12 +267,12 @@ const replyAuthorSQL = "COALESCE(NULLIF(p.reply_to_author_id,''),(SELECT parent.
 // timeline ordering index; this keeps the first page free of a full sort.
 const rootPostSQL = "length(p.reply_to)=0"
 
-const postColumns = `p.id,p.username,p.text,p.created_at,p.first_seen,p.reply_to,p.repost_id,p.quote_id,COALESCE((SELECT protected FROM profiles u WHERE u.id=p.author_id),0),p.raw_json,p.author_id,COALESCE((SELECT MIN(target) FROM target_posts WHERE post_id=p.id),''),COALESCE((SELECT created_at FROM post_bookmarks WHERE post_id=p.id),0)` + `,` + replyAuthorSQL + `,EXISTS(SELECT 1 FROM posts child WHERE child.reply_to=p.id AND child.id<>p.id)`
+const postColumns = `p.id,p.username,p.text,p.created_at,p.first_seen,p.reply_to,p.repost_id,p.quote_id,COALESCE((SELECT protected FROM profiles u WHERE u.id=p.author_id),0),p.raw_json,p.author_id,COALESCE((SELECT MIN(target) FROM target_posts WHERE post_id=p.id),''),COALESCE((SELECT created_at FROM post_bookmarks WHERE post_id=p.id),0)` + `,` + replyAuthorSQL + `,EXISTS(SELECT 1 FROM posts child WHERE child.reply_to=p.id AND child.id<>p.id AND child.hidden_at=0),p.hidden_at`
 
 func scanPost(row scanner) (PostView, error) {
 	var p PostView
 	var raw string
-	err := row.Scan(&p.ID, &p.Username, &p.Text, &p.CreatedAt, &p.SavedAt, &p.ReplyTo, &p.RepostID, &p.QuoteID, &p.Protected, &raw, &p.AuthorID, &p.ArchiveTarget, &p.BookmarkedAt, &p.ReplyToAuthorID, &p.HasReplies)
+	err := row.Scan(&p.ID, &p.Username, &p.Text, &p.CreatedAt, &p.SavedAt, &p.ReplyTo, &p.RepostID, &p.QuoteID, &p.Protected, &raw, &p.AuthorID, &p.ArchiveTarget, &p.BookmarkedAt, &p.ReplyToAuthorID, &p.HasReplies, &p.HiddenAt)
 	p.Bookmarked = p.BookmarkedAt > 0
 	p.SelfReply = p.ReplyTo != "" && p.AuthorID != "" && p.AuthorID == p.ReplyToAuthorID
 	p.Name, _ = archive.AuthorDetails([]byte(raw))
@@ -441,7 +443,7 @@ func counts(db *database.DB) (map[string]int64, error) {
 
 func countsContext(ctx context.Context, db *database.DB) (map[string]int64, error) {
 	result := map[string]int64{}
-	queries := map[string]string{"posts": "SELECT COUNT(DISTINCT post_id) FROM target_posts", "media": "SELECT COUNT(*) FROM media WHERE status='done'", "media_failed": "SELECT COUNT(*) FROM media WHERE status IN ('failed','permanent')", "media_bytes": "SELECT COALESCE(SUM(bytes),0) FROM media WHERE status='done'", "monitors": "SELECT COUNT(*) FROM monitors", "active": "SELECT COUNT(*) FROM monitors WHERE enabled=1", "today": "SELECT COUNT(*) FROM posts p WHERE first_seen>=? AND EXISTS (SELECT 1 FROM target_posts t WHERE t.post_id=p.id)"}
+	queries := map[string]string{"posts": "SELECT (SELECT COUNT(DISTINCT post_id) FROM target_posts)-(SELECT COUNT(*) FROM posts p WHERE p.hidden_at>0 AND EXISTS (SELECT 1 FROM target_posts t WHERE t.post_id=p.id))", "media": "SELECT COUNT(*) FROM media WHERE status='done'", "media_failed": "SELECT COUNT(*) FROM media WHERE status IN ('failed','permanent')", "media_bytes": "SELECT COALESCE(SUM(bytes),0) FROM media WHERE status='done'", "monitors": "SELECT COUNT(*) FROM monitors", "active": "SELECT COUNT(*) FROM monitors WHERE enabled=1", "today": "SELECT COUNT(*) FROM posts p WHERE first_seen>=? AND p.hidden_at=0 AND EXISTS (SELECT 1 FROM target_posts t WHERE t.post_id=p.id)"}
 	for key, q := range queries {
 		var n int64
 		var args []any

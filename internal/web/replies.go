@@ -63,7 +63,9 @@ func attachReplyPreviews(ctx context.Context, db *database.DB, items []PostView)
 				rows.Close()
 				return scanErr
 			}
-			parents[p.ID] = p
+			if p.HiddenAt == 0 {
+				parents[p.ID] = p
+			}
 		}
 		err = rows.Err()
 		rows.Close()
@@ -124,6 +126,15 @@ func (a *App) replyContext(w http.ResponseWriter, r *http.Request) {
 			problem(w, 500, "读取上下文失败")
 			return
 		}
+		if p.HiddenAt > 0 {
+			if len(result.Items) == 0 {
+				problem(w, 404, "推文已删除")
+				return
+			}
+			result.End = "deleted"
+			result.NextCursor = ""
+			break
+		}
 		result.Items = append(result.Items, p)
 		if p.ReplyTo == "" {
 			break
@@ -162,7 +173,7 @@ func (a *App) postReplies(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var exists int
-	err := a.store.DB.QueryRowContext(r.Context(), "SELECT 1 FROM posts WHERE id=?", id).Scan(&exists)
+	err := a.store.DB.QueryRowContext(r.Context(), "SELECT 1 FROM posts WHERE id=? AND hidden_at=0", id).Scan(&exists)
 	if errors.Is(err, sql.ErrNoRows) {
 		problem(w, 404, "推文尚未归档")
 		return
@@ -179,7 +190,7 @@ func (a *App) postReplies(w http.ResponseWriter, r *http.Request) {
 		SELECT id FROM posts WHERE id=?
 		UNION
 		SELECT child.id FROM posts child JOIN reply_tree parent ON child.reply_to=parent.id
-	) SELECT ` + postColumns + ` FROM posts p JOIN reply_tree tree ON tree.id=p.id WHERE p.id<>?`
+	) SELECT ` + postColumns + ` FROM posts p JOIN reply_tree tree ON tree.id=p.id WHERE p.id<>? AND p.hidden_at=0`
 	args := []any{id, id}
 	if after != "" {
 		query += " AND (length(p.id)>? OR (length(p.id)=? AND p.id>?))"

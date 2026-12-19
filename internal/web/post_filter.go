@@ -14,12 +14,12 @@ func postFilter(query, kind string, mediaOnly bool) (string, []any) {
 	args := []any{}
 	if query != "" {
 		where += " AND EXISTS (" + relatedPostSQL + `SELECT 1 FROM related r JOIN posts q ON q.id=r.id
- WHERE instr(lower(q.text),lower(?))>0 OR instr(lower(q.username),lower(?))>0)`
+ WHERE q.hidden_at=0 AND (instr(lower(q.text),lower(?))>0 OR instr(lower(q.username),lower(?))>0))`
 		args = append(args, query, query)
 	}
 	// Keep media correlated to each related ID. A flattened join can make
 	// SQLite build a temporary index over every asset of the requested kind.
-	media := "EXISTS (" + relatedPostSQL + "SELECT 1 FROM related r WHERE EXISTS (SELECT 1 FROM media a WHERE a.post_id=r.id"
+	media := "EXISTS (" + relatedPostSQL + "SELECT 1 FROM related r WHERE EXISTS (SELECT 1 FROM media a WHERE a.post_id=r.id AND a.status<>'deleted'"
 	if mediaOnly && kind != "photo" && kind != "video" && kind != "animated_gif" && kind != "media" {
 		where += " AND " + media + "))"
 	}
@@ -52,19 +52,19 @@ func postFilterForDB(db *database.DB, query, kind string, mediaOnly bool) (strin
 	where := ""
 	args := []any{}
 	if query != "" {
-		where += " AND " + matches("SELECT id FROM posts WHERE instr(lower(text),lower(?))>0 OR instr(lower(username),lower(?))>0")
+		where += " AND " + matches("SELECT id FROM posts WHERE hidden_at=0 AND (instr(lower(text),lower(?))>0 OR instr(lower(username),lower(?))>0)")
 		args = append(args, query, query)
 	}
-	seed := "SELECT post_id FROM media"
+	seed := "SELECT post_id FROM media WHERE status<>'deleted'"
 	if mediaOnly && kind != "photo" && kind != "video" && kind != "animated_gif" && kind != "media" {
 		where += " AND " + matches(seed)
 	}
 	switch kind {
 	case "photo", "animated_gif":
-		where += " AND " + matches(seed+" WHERE kind=?")
+		where += " AND " + matches(seed+" AND kind=?")
 		args = append(args, kind)
 	case "video":
-		where += " AND " + matches(seed+" WHERE kind IN ('video','animated_gif')")
+		where += " AND " + matches(seed+" AND kind IN ('video','animated_gif')")
 	case "media":
 		where += " AND " + matches(seed)
 	case "text":

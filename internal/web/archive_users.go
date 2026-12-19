@@ -138,7 +138,29 @@ func archiveUserStatsContext(ctx context.Context, db *database.DB, target string
 	if err != nil {
 		return nil, err
 	}
+	// Deleted posts are rare. Subtract them separately so the count above keeps
+	// using the narrow covering index instead of reading every posts row.
+	hidden := map[string]int{}
+	hiddenRows, err := db.QueryContext(ctx, "SELECT t.target,COUNT(*) FROM posts p JOIN target_posts t ON t.post_id=p.id WHERE p.hidden_at>0 GROUP BY t.target")
+	if err != nil {
+		return nil, err
+	}
+	for hiddenRows.Next() {
+		var name string
+		var n int
+		if err = hiddenRows.Scan(&name, &n); err != nil {
+			hiddenRows.Close()
+			return nil, err
+		}
+		hidden[name] = n
+	}
+	err = hiddenRows.Err()
+	hiddenRows.Close()
+	if err != nil {
+		return nil, err
+	}
 	for i := range stats {
+		stats[i].Posts = max(0, stats[i].Posts-hidden[stats[i].Username])
 		if err = db.QueryRowContext(ctx, archiveMediaCountSQL(db), stats[i].Username).Scan(&stats[i].Media); err != nil {
 			return nil, err
 		}

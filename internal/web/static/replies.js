@@ -61,7 +61,7 @@ async function loadThreadContext(){
   const result=await api('/posts/'+encodeURIComponent(id)+'/context');if(!activeThread(session,request,selected))return;
   addThreadPosts(result.items,'ancestor','prepend');
   const next=result.next_cursor||'';threadContextNext=next&&next!==id?next:'';
-  const contextMessage=result.end==='missing'?'更早的推文尚未归档。':result.end==='cycle'?'回复关系存在循环，已停止展开。':'';
+  const contextMessage=result.end==='missing'?'更早的推文尚未归档。':result.end==='deleted'?'更早的推文已删除。':result.end==='cycle'?'回复关系存在循环，已停止展开。':'';
   if(contextMessage&&!$('thread-context-status'))$('posts').insertAdjacentHTML('afterbegin',`<p id="thread-context-status" class="thread-status">${contextMessage}</p>`);
   let button=$('thread-context-more');
   if(threadContextNext){

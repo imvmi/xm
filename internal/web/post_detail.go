@@ -19,6 +19,10 @@ func (a *App) postDetail(w http.ResponseWriter, r *http.Request) {
 		problem(w, 404, "推文尚未归档")
 		return
 	}
+	if err == nil && p.HiddenAt > 0 {
+		problem(w, 404, "推文已删除")
+		return
+	}
 	if err != nil {
 		problem(w, 500, "读取推文失败")
 		return
