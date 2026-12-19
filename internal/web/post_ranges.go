@@ -51,7 +51,7 @@ func bookmarkRanges(before string) ([]postRange, error) {
 
 func timelineSource(db *database.DB, target string, page, following bool) (from, where, id string, args []any) {
 	if target != "" {
-		return " FROM target_posts t JOIN posts p ON p.id=t.post_id", " WHERE t.target=? AND p.hidden_at=0", "t.post_id", []any{target}
+		return " FROM target_posts t JOIN posts p ON p.id=t.post_id", " WHERE t.target=? AND +p.hidden_at=0", "t.post_id", []any{target}
 	}
 	// Visibility applies only to roots on the home feed. Scalar membership
 	// keeps MariaDB from turning EXISTS into a semijoin that sorts all roots.
@@ -63,7 +63,7 @@ func timelineSource(db *database.DB, target string, page, following bool) (from,
 	if db.MariaDB && page {
 		where = " WHERE (" + visible + " LIMIT 1)=1"
 	}
-	return " FROM posts p", where + " AND p.hidden_at=0 AND " + rootPostSQL, "p.id", nil
+	return " FROM posts p", where + " AND +p.hidden_at=0 AND " + rootPostSQL, "p.id", nil
 }
 
 func timelinePageSource(db *database.DB, target string) string {

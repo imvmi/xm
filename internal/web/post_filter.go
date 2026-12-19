@@ -14,7 +14,7 @@ func postFilter(query, kind string, mediaOnly bool) (string, []any) {
 	args := []any{}
 	if query != "" {
 		where += " AND EXISTS (" + relatedPostSQL + `SELECT 1 FROM related r JOIN posts q ON q.id=r.id
- WHERE q.hidden_at=0 AND (instr(lower(q.text),lower(?))>0 OR instr(lower(q.username),lower(?))>0))`
+ WHERE +q.hidden_at=0 AND (instr(lower(q.text),lower(?))>0 OR instr(lower(q.username),lower(?))>0))`
 		args = append(args, query, query)
 	}
 	// Keep media correlated to each related ID. A flattened join can make
@@ -52,7 +52,7 @@ func postFilterForDB(db *database.DB, query, kind string, mediaOnly bool) (strin
 	where := ""
 	args := []any{}
 	if query != "" {
-		where += " AND " + matches("SELECT id FROM posts WHERE hidden_at=0 AND (instr(lower(text),lower(?))>0 OR instr(lower(username),lower(?))>0)")
+		where += " AND " + matches("SELECT id FROM posts WHERE +hidden_at=0 AND (instr(lower(text),lower(?))>0 OR instr(lower(username),lower(?))>0)")
 		args = append(args, query, query)
 	}
 	seed := "SELECT post_id FROM media WHERE status<>'deleted'"

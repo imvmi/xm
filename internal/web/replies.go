@@ -190,7 +190,7 @@ func (a *App) postReplies(w http.ResponseWriter, r *http.Request) {
 		SELECT id FROM posts WHERE id=?
 		UNION
 		SELECT child.id FROM posts child JOIN reply_tree parent ON child.reply_to=parent.id
-	) SELECT ` + postColumns + ` FROM posts p JOIN reply_tree tree ON tree.id=p.id WHERE p.id<>? AND p.hidden_at=0`
+	) SELECT ` + postColumns + ` FROM posts p JOIN reply_tree tree ON tree.id=p.id WHERE p.id<>? AND +p.hidden_at=0`
 	args := []any{id, id}
 	if after != "" {
 		query += " AND (length(p.id)>? OR (length(p.id)=? AND p.id>?))"
