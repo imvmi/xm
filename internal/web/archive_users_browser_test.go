@@ -86,9 +86,12 @@ func TestArchiveDirectoryLoadsBeforeStatisticsBrowser(t *testing.T) {
 	if !eval(`$('account-menu-content').textContent.includes('记录于') && $('account-menu-content').querySelector('[data-op="identity"]')!==null`) {
 		t.Fatal("missing attention details/actions")
 	}
-	eval(`(()=>{$('account-menu-dialog').close();$('monitor-filter').value='attention';$('monitor-filter').dispatchEvent(new Event('change'));return true})()`)
+	eval(`(()=>{$('account-menu-dialog').close();$('account-state-filter').value='suspended';$('account-state-filter').dispatchEvent(new Event('change'));return true})()`)
 	wait(`document.querySelectorAll('#user-list .user-card').length===1`)
-	eval(`(()=>{$('monitor-filter').value='all';$('monitor-filter').dispatchEvent(new Event('change'));return true})()`)
+	// A confirmed freeze is not something to triage, so it leaves "需关注".
+	eval(`(()=>{$('account-state-filter').value='attention';$('account-state-filter').dispatchEvent(new Event('change'));return true})()`)
+	wait(`document.querySelectorAll('#user-list .user-card').length===0`)
+	eval(`(()=>{$('account-state-filter').value='all';$('account-state-filter').dispatchEvent(new Event('change'));return true})()`)
 	wait(`document.querySelectorAll('#user-list .user-card').length===2`)
 	// Account timelines must also be usable while statistics remain blocked.
 	eval(`(()=>{location.hash='user/alice';return true})()`)
@@ -112,7 +115,7 @@ func TestArchiveDirectoryLoadsBeforeStatisticsBrowser(t *testing.T) {
 	}
 	eval(`(()=>{refreshMonitors();return true})()`)
 	wait(`state.monitors.find(m=>m.username==='alice').attention?.code==='identity_conflict'`)
-	eval(`(()=>{$('monitor-filter').value='identity_conflict';$('monitor-filter').dispatchEvent(new Event('change'));return true})()`)
+	eval(`(()=>{$('account-state-filter').value='identity_conflict';$('account-state-filter').dispatchEvent(new Event('change'));return true})()`)
 	wait(`document.querySelectorAll('#user-list .account-card').length===1`)
 	eval(`(()=>{document.querySelector('[data-account="alice"] [data-op="manage"]').click();return true})()`)
 	wait(`$('account-menu-dialog').open && $('account-menu-content').textContent.includes('核对原账号的新用户名')`)
@@ -162,7 +165,10 @@ func TestArchiveDirectoryLoadsBeforeStatisticsBrowser(t *testing.T) {
 	if err := a.store.DB.QueryRow("SELECT COUNT(*) FROM collection_jobs WHERE target='alice' AND finished_at=0").Scan(&count); err != nil || count != 0 {
 		t.Fatalf("queue retained: %d %v", count, err)
 	}
+	// Filters combine: an archive-only account no longer carries a monitor diagnosis.
 	eval(`(()=>{$('monitor-filter').value='archived';$('monitor-filter').dispatchEvent(new Event('change'));return true})()`)
+	wait(`document.querySelectorAll('#user-list .account-card').length===0`)
+	eval(`(()=>{$('account-state-filter').value='all';$('account-state-filter').dispatchEvent(new Event('change'));return true})()`)
 	wait(`document.querySelectorAll('#user-list .account-card').length===2`)
 	eval(`(()=>{openAccountMenu('alice');return true})()`)
 	if !eval(`!!document.querySelector('#account-menu-content [data-op="readd"]')`) {

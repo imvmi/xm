@@ -106,7 +106,7 @@ func TestAccountMonitoringBrowser(t *testing.T) {
 	}
 	eval(`(()=>{window.fetch=window.accountTestFetch;document.querySelector('[data-monitor=bob][data-op=toggle]').click();return true})()`)
 	wait(`!accountPending.size && state.monitors.find(m=>m.username==='bob').enabled`)
-	eval(`(()=>{$('monitor-filter').value='hidden';$('monitor-filter').dispatchEvent(new Event('change'));return true})()`)
+	eval(`(()=>{$('timeline-filter').value='hidden';$('timeline-filter').dispatchEvent(new Event('change'));return true})()`)
 	if !eval(`document.querySelectorAll('#user-list .account-card').length===1 && $('user-list').textContent.includes('@bob')`) {
 		t.Fatal("hidden filter")
 	}

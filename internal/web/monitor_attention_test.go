@@ -42,6 +42,9 @@ func TestMonitorAttention(t *testing.T) {
 			if got == nil || got.Code != tc.want || got.Suggestion == "" {
 				t.Fatal(got)
 			}
+			if want := tc.want == "suspended" || tc.want == "protected" || tc.want == "identity_conflict"; got.Confirmed != want {
+				t.Fatalf("confirmed=%v for %s", got.Confirmed, tc.want)
+			}
 		})
 	}
 	got := monitorAttention(Monitor{UserID: "42", LastError: archive.AccountNotFoundMessage + "；自动更新账号身份未成功：timeout"})
