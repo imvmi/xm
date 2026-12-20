@@ -53,7 +53,7 @@ func enqueueNotification(tx *database.Tx, channels []archive.NotificationChannel
 		return err
 	}
 	for _, ch := range channels {
-		if e.Type != "test" && (!ch.Enabled || (e.Type == "new_posts" && !ch.Updates) || (e.Type != "new_posts" && !ch.Alerts)) {
+		if !ch.Wants(e.Type) {
 			continue
 		}
 		if _, err = tx.InsertIgnore(`INSERT INTO notification_deliveries(event_id,channel_id,destination,payload,next_attempt,created_at) VALUES(?,?,?,?,?,?)`, "event_id", e.ID, ch.ID, destination(ch), string(raw), e.CreatedAt, e.CreatedAt); err != nil {
@@ -357,7 +357,7 @@ func (n *Notifier) step(ctx context.Context) (bool, error) {
 			break
 		}
 	}
-	if channel == nil || destination(*channel) != dest || (event.Type != "test" && (!channel.Enabled || (event.Type == "new_posts" && !channel.Updates) || (event.Type != "new_posts" && !channel.Alerts))) {
+	if channel == nil || destination(*channel) != dest || !channel.Wants(event.Type) {
 		_, err = n.app.store.DB.Exec("UPDATE notification_deliveries SET status='cancelled',last_error='渠道已停用、移除或收件配置已变更',finished_at=? WHERE id=?", time.Now().Unix(), id)
 		return true, err
 	}

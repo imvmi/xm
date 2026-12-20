@@ -444,3 +444,62 @@ func TestMediaRecoveryWaitsForDeferredAndPermanentQuotedMedia(t *testing.T) {
 		}
 	}
 }
+
+func TestNotificationMutedEventTypes(t *testing.T) {
+	a := testApp(t)
+	b := login(t, a)
+	ch := archive.NotificationChannel{Name: "Hook", Kind: "webhook", WebhookURL: "https://notify.invalid/hook", Enabled: true, Updates: true, Alerts: true, MutedEvents: []string{"rate", "recovered", "rate"}}
+	ok(t, b.request("POST", "/api/notifications/channels", map[string]any{"name": ch.Name, "kind": ch.Kind, "webhook_url": ch.WebhookURL, "enabled": true, "updates": true, "alerts": true, "muted_events": []string{"bogus"}}, "http://localhost", true), 400)
+	w := b.request("POST", "/api/notifications/channels", ch, "http://localhost", true)
+	ok(t, w, 200)
+	w = b.request("GET", "/api/notifications", nil, "", false)
+	ok(t, w, 200)
+	var view struct {
+		EventTypes []archive.NotificationEventType `json:"event_types"`
+		Channels   []struct {
+			MutedEvents []string `json:"muted_events"`
+		} `json:"channels"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &view); err != nil {
+		t.Fatal(err)
+	}
+	if len(view.EventTypes) != len(archive.NotificationEventTypes) || len(view.Channels) != 1 || strings.Join(view.Channels[0].MutedEvents, ",") != "rate,recovered" {
+		t.Fatal(w.Body.String())
+	}
+	saved := a.Config().NotificationChannels[0]
+	if strings.Join(saved.MutedEvents, ",") != "rate,recovered" {
+		t.Fatal("muted events not persisted", saved.MutedEvents)
+	}
+	tx, _ := a.store.DB.Begin()
+	for _, kind := range []string{"rate", "recovered", "access", "new_posts", "test"} {
+		if err := enqueueNotification(tx, []archive.NotificationChannel{saved}, NotificationEvent{Type: kind, Title: kind}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tx.Commit()
+	got := []string{}
+	for _, e := range events(t, a) {
+		got = append(got, e.Type)
+	}
+	if strings.Join(got, ",") != "access,new_posts,test" {
+		t.Fatal(got)
+	}
+	// Muting a type after it was queued cancels the pending delivery.
+	cfg := a.Config()
+	cfg.NotificationChannels[0].MutedEvents = []string{"access"}
+	a.saveConfig(cfg)
+	a.notifier.send = func(_ context.Context, _ archive.Config, _ archive.NotificationChannel, e NotificationEvent) error {
+		if e.Type == "access" {
+			t.Fatal("muted event sent")
+		}
+		return nil
+	}
+	for range 3 {
+		a.notifier.step(context.Background())
+	}
+	var cancelled int
+	a.store.DB.QueryRow("SELECT COUNT(*) FROM notification_deliveries WHERE status='cancelled'").Scan(&cancelled)
+	if cancelled != 1 {
+		t.Fatal(cancelled)
+	}
+}

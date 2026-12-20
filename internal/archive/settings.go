@@ -79,7 +79,7 @@ func saveSettings(tx *database.Tx, c Config) error {
 		return errors.New("更新通知渠道失败")
 	}
 	for i, ch := range c.NotificationChannels {
-		_, err = tx.Exec(`INSERT INTO notification_channels(id,name,kind,enabled,updates,alerts,use_proxy,bot_token,chat_id,thread_id,webhook_url,bearer_token,position,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, ch.ID, ch.Name, ch.Kind, ch.Enabled, ch.Updates, ch.Alerts, ch.UseProxy, ch.BotToken, ch.ChatID, ch.ThreadID, ch.WebhookURL, ch.BearerToken, i, now())
+		_, err = tx.Exec(`INSERT INTO notification_channels(id,name,kind,enabled,updates,alerts,use_proxy,bot_token,chat_id,thread_id,webhook_url,bearer_token,muted_events,position,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, ch.ID, ch.Name, ch.Kind, ch.Enabled, ch.Updates, ch.Alerts, ch.UseProxy, ch.BotToken, ch.ChatID, ch.ThreadID, ch.WebhookURL, ch.BearerToken, encodeMutedEvents(ch.MutedEvents), i, now())
 		if err != nil {
 			return errors.New("保存通知渠道失败")
 		}
@@ -126,16 +126,18 @@ func (s *Store) LoadSettings(base Config) (Config, error) {
 	if err != nil {
 		return c, errors.New("读取存储连接失败")
 	}
-	rows, err = tx.Query(`SELECT id,name,kind,enabled,updates,alerts,use_proxy,bot_token,chat_id,thread_id,webhook_url,bearer_token FROM notification_channels ORDER BY position,id`)
+	rows, err = tx.Query(`SELECT id,name,kind,enabled,updates,alerts,use_proxy,bot_token,chat_id,thread_id,webhook_url,bearer_token,muted_events FROM notification_channels ORDER BY position,id`)
 	if err != nil {
 		return c, errors.New("读取通知渠道失败")
 	}
 	for rows.Next() {
 		var ch NotificationChannel
-		if err = rows.Scan(&ch.ID, &ch.Name, &ch.Kind, &ch.Enabled, &ch.Updates, &ch.Alerts, &ch.UseProxy, &ch.BotToken, &ch.ChatID, &ch.ThreadID, &ch.WebhookURL, &ch.BearerToken); err != nil {
+		var muted string
+		if err = rows.Scan(&ch.ID, &ch.Name, &ch.Kind, &ch.Enabled, &ch.Updates, &ch.Alerts, &ch.UseProxy, &ch.BotToken, &ch.ChatID, &ch.ThreadID, &ch.WebhookURL, &ch.BearerToken, &muted); err != nil {
 			rows.Close()
 			return c, errors.New("读取通知渠道失败")
 		}
+		ch.MutedEvents = decodeMutedEvents(muted)
 		c.NotificationChannels = append(c.NotificationChannels, ch)
 	}
 	err = rows.Err()

@@ -32,7 +32,7 @@ var settingsSchema = []string{
 	`CREATE TABLE IF NOT EXISTS admin_accounts(id INTEGER PRIMARY KEY CHECK(id=1),username VARCHAR(32) NOT NULL UNIQUE,password_salt BLOB NOT NULL CHECK(length(password_salt)=32),password_hash BLOB NOT NULL CHECK(length(password_hash)=32),configuration_locked BOOLEAN NOT NULL CHECK(configuration_locked=1),created_at VARCHAR(64) NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS storage_profiles(id VARCHAR(64) PRIMARY KEY,name VARCHAR(100) NOT NULL,kind VARCHAR(16) NOT NULL CHECK(kind IN ('local','webdav','s3','smb')),endpoint TEXT NOT NULL,object_prefix TEXT NOT NULL,username TEXT NOT NULL,password TEXT NOT NULL,region TEXT NOT NULL,bucket TEXT NOT NULL,access_key TEXT NOT NULL,secret_key TEXT NOT NULL,session_token TEXT NOT NULL,path_style BOOLEAN NOT NULL,use_proxy BOOLEAN NOT NULL,timeout_seconds INTEGER NOT NULL CHECK(timeout_seconds BETWEEN 5 AND 3600),position INTEGER NOT NULL,updated_at VARCHAR(64) NOT NULL)`,
 	systemSettingsDDL,
-	`CREATE TABLE IF NOT EXISTS notification_channels(id VARCHAR(64) PRIMARY KEY,name VARCHAR(100) NOT NULL,kind VARCHAR(16) NOT NULL CHECK(kind IN ('telegram','webhook')),enabled BOOLEAN NOT NULL,updates BOOLEAN NOT NULL,alerts BOOLEAN NOT NULL,use_proxy BOOLEAN NOT NULL,bot_token TEXT NOT NULL,chat_id VARCHAR(128) NOT NULL,thread_id BIGINT NOT NULL CHECK(thread_id>=0),webhook_url TEXT NOT NULL,bearer_token TEXT NOT NULL,position INTEGER NOT NULL,updated_at VARCHAR(64) NOT NULL)`,
+	`CREATE TABLE IF NOT EXISTS notification_channels(id VARCHAR(64) PRIMARY KEY,name VARCHAR(100) NOT NULL,kind VARCHAR(16) NOT NULL CHECK(kind IN ('telegram','webhook')),enabled BOOLEAN NOT NULL,updates BOOLEAN NOT NULL,alerts BOOLEAN NOT NULL,use_proxy BOOLEAN NOT NULL,bot_token TEXT NOT NULL,chat_id VARCHAR(128) NOT NULL,thread_id BIGINT NOT NULL CHECK(thread_id>=0),webhook_url TEXT NOT NULL,bearer_token TEXT NOT NULL,muted_events VARCHAR(512) NOT NULL DEFAULT '',position INTEGER NOT NULL,updated_at VARCHAR(64) NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS media_directories(owner_key VARCHAR(128) PRIMARY KEY,directory_name VARCHAR(128) NOT NULL UNIQUE,created_at VARCHAR(64) NOT NULL)`,
 }
 
@@ -47,6 +47,9 @@ func migrateSettings(db *database.DB) error {
 		if _, err := db.Exec(q); err != nil {
 			return err
 		}
+	}
+	if err := ensureNotificationMutedColumn(db); err != nil {
+		return err
 	}
 	// Column discovery works on both SQLite and MySQL, including installations
 	// created before request pacing was configurable.
@@ -235,6 +238,27 @@ func ensureRunJobColumn(db *database.DB) error {
 		}
 	}
 	_, err = db.Exec("ALTER TABLE runs ADD COLUMN job_id BIGINT NOT NULL DEFAULT 0")
+	return err
+}
+
+// muted_events holds per-channel notification types the user turned off.
+// Older installations get an empty list, which keeps their previous behavior.
+func ensureNotificationMutedColumn(db *database.DB) error {
+	rows, err := db.Query("SELECT * FROM notification_channels WHERE 1=0")
+	if err != nil {
+		return err
+	}
+	columns, err := rows.Columns()
+	rows.Close()
+	if err != nil {
+		return err
+	}
+	for _, column := range columns {
+		if column == "muted_events" {
+			return nil
+		}
+	}
+	_, err = db.Exec("ALTER TABLE notification_channels ADD COLUMN muted_events VARCHAR(512) NOT NULL DEFAULT ''")
 	return err
 }
 
