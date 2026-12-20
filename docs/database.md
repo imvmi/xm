@@ -25,7 +25,7 @@ YAML 仅保存 `data_dir` 与 `database`。其他持久化设置均在数据库�
 | `admin_accounts` | `id=1` | 管理员用户名、32 字节密码盐与哈希、初始化锁定标记 |
 | `system_settings` | `id=1` | 代理、浏览器参数与生命周期（同时控制任务时限）、滚动基础等待与随机浮动、空闲等待、已归档边界、429 限流策略、队列任务间隔、媒体大小与重试、自动采集周期、全局暂停、当前存储 ID；旧版独立任务时限（`collection_timeout_seconds`）及条数/页数/滚动上限列为兼容保留，不参与新任务调度 |
 | `storage_profiles` | `id` | 本地/WebDAV/S3 连接及各自凭据，内置 `local` 记录 |
-| `notification_channels` | `id` | Telegram/Webhook 渠道、接收位置、凭据和启用事件 |
+| `notification_channels` | `id` | Telegram/Webhook 渠道、接收位置、凭据和启用事件；`muted_events` 为逗号分隔的不推送通知类型 |
 | `x_cookies` | `id=1` | 明文 `auth_token`、`ct0` 及更新时间 |
 
 配置采用独立字段，不将整份配置塞入一个 JSON 字段。当前存储通过外键指向 `storage_profiles`；更新设置时禁止移除已有媒体引用的连接。管理员与运行配置原子提交，重复初始化不能覆盖管理员。管理员存在而系统配置缺失时启动报错，不会回到开放注册状态。

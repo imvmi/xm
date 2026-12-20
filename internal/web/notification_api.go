@@ -11,18 +11,19 @@ import (
 )
 
 type notificationChannelView struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Kind        string `json:"kind"`
-	Enabled     bool   `json:"enabled"`
-	Updates     bool   `json:"updates"`
-	Alerts      bool   `json:"alerts"`
-	UseProxy    bool   `json:"use_proxy"`
-	ChatID      string `json:"chat_id"`
-	ThreadID    int64  `json:"thread_id"`
-	BotTokenSet bool   `json:"bot_token_configured"`
-	WebhookSet  bool   `json:"webhook_configured"`
-	BearerSet   bool   `json:"bearer_configured"`
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Kind        string   `json:"kind"`
+	Enabled     bool     `json:"enabled"`
+	Updates     bool     `json:"updates"`
+	Alerts      bool     `json:"alerts"`
+	UseProxy    bool     `json:"use_proxy"`
+	ChatID      string   `json:"chat_id"`
+	ThreadID    int64    `json:"thread_id"`
+	BotTokenSet bool     `json:"bot_token_configured"`
+	WebhookSet  bool     `json:"webhook_configured"`
+	BearerSet   bool     `json:"bearer_configured"`
+	MutedEvents []string `json:"muted_events"`
 }
 type notificationDeliveryView struct {
 	ID          int64             `json:"id"`
@@ -38,7 +39,7 @@ type notificationDeliveryView struct {
 func (a *App) notificationSettings(w http.ResponseWriter, r *http.Request) {
 	channels := []notificationChannelView{}
 	for _, ch := range a.Config().NotificationChannels {
-		channels = append(channels, notificationChannelView{ch.ID, ch.Name, ch.Kind, ch.Enabled, ch.Updates, ch.Alerts, ch.UseProxy, ch.ChatID, ch.ThreadID, ch.BotToken != "", ch.WebhookURL != "", ch.BearerToken != ""})
+		channels = append(channels, notificationChannelView{ch.ID, ch.Name, ch.Kind, ch.Enabled, ch.Updates, ch.Alerts, ch.UseProxy, ch.ChatID, ch.ThreadID, ch.BotToken != "", ch.WebhookURL != "", ch.BearerToken != "", append([]string{}, ch.MutedEvents...)})
 	}
 	rows, err := a.store.DB.Query("SELECT id,channel_id,status,attempts,next_attempt,created_at,last_error,payload FROM notification_deliveries ORDER BY id DESC LIMIT 30")
 	if err != nil {
@@ -64,7 +65,7 @@ func (a *App) notificationSettings(w http.ResponseWriter, r *http.Request) {
 		problem(w, 500, "读取通知记录失败")
 		return
 	}
-	respond(w, 200, map[string]any{"channels": channels, "deliveries": list, "worker_error": a.notifier.Error()})
+	respond(w, 200, map[string]any{"event_types": archive.NotificationEventTypes, "channels": channels, "deliveries": list, "worker_error": a.notifier.Error()})
 }
 func (a *App) saveNotificationChannel(w http.ResponseWriter, r *http.Request) {
 	var v struct {
@@ -121,6 +122,12 @@ func (a *App) saveNotificationChannel(w http.ResponseWriter, r *http.Request) {
 		ch.ChatID = ""
 		ch.ThreadID = 0
 	}
+	muted, err := archive.NormalizeMutedEvents(ch.MutedEvents)
+	if err != nil {
+		problem(w, 400, err.Error())
+		return
+	}
+	ch.MutedEvents = muted
 	if err := ch.Validate(); err != nil {
 		problem(w, 400, err.Error())
 		return
@@ -140,7 +147,7 @@ func (a *App) saveNotificationChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	// If collection is already blocked, a newly enabled channel must not wait for
 	// another collection to learn about the incident. Stable ID avoids save spam.
-	if ch.Enabled && ch.Alerts && state(a.store.DB, "cookie_blocked") != "" {
+	if ch.Wants("auth") && state(a.store.DB, "cookie_blocked") != "" {
 		generation := state(a.store.DB, "cookie_imported")
 		tx, err := a.store.DB.Begin()
 		if err != nil {
