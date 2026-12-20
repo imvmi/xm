@@ -223,7 +223,7 @@ function renderProfile(){
  $('profile-summary').innerHTML=`<dl><div><dt>已保存推文</dt><dd>${userStat(u,'posts')}</dd></div><div><dt>已归档媒体（含引用）</dt><dd>${userStat(u,'media')}</dd></div><div><dt>自动采集周期</dt><dd>${u.interval_seconds?number(u.interval_seconds/60)+' 分钟':'未设置'}</dd></div><div><dt>最近采集</dt><dd>${escape(date(u.last_run,true))}</dd></div></dl>`;
 }
 const timelineTabs=['posts','replies','media','bookmarks'];
-const homeTimelineTabs=['','following','bookmarks'];
+const homeTimelineTabs=['','following','bookmarks','excerpts'];
 function timelineTabID(name,home=false){return home?(name?'home-tab-'+name:'home-tab-all'):'tab-'+name;}
 function syncTabs(){
  const home=state.view==='home';
@@ -233,9 +233,9 @@ function syncTabs(){
  $('timeline-panel').setAttribute('role','tabpanel');$('timeline-panel').removeAttribute('aria-label');
  $('timeline-panel').setAttribute('aria-labelledby',state.focusPost?'home-feed-title':timelineTabID(state.timelineTab,home));
  if(state.focusPost)$('timeline-panel').setAttribute('role','region');
- $('home-timeline-description').textContent=state.focusPost?'已归档对话 · 向右滑动返回':state.timelineTab==='bookmarks'?'全部收藏 · 按收藏时间倒序':state.timelineTab==='following'?'已关注且开启首页显示的账号 · 按发布时间倒序':'已开启首页显示的账号 · 按发布时间倒序';
- $('timeline-order').hidden=state.timelineTab!=='bookmarks';
- $('search').placeholder=state.timelineTab==='bookmarks'?'搜索收藏及引用内容':'搜索推文及引用内容';
+ $('home-timeline-description').textContent=state.focusPost?'已归档对话 · 向右滑动返回':state.timelineTab==='bookmarks'?'全部收藏 · 按收藏时间倒序':state.timelineTab==='excerpts'?'手动摘录的单条推文 · 按摘录时间倒序':state.timelineTab==='following'?'已关注且开启首页显示的账号 · 按发布时间倒序':'已开启首页显示的账号 · 按发布时间倒序';
+ $('timeline-order').hidden=!['bookmarks','excerpts'].includes(state.timelineTab);$('timeline-order').textContent=state.timelineTab==='excerpts'?' · 按摘录时间倒序':' · 按收藏时间倒序';
+ $('search').placeholder=state.timelineTab==='bookmarks'?'搜索收藏及引用内容':state.timelineTab==='excerpts'?'搜索摘录及引用内容':'搜索推文及引用内容';
  $('kind-filter').querySelector('option[value="text"]').disabled=state.timelineTab==='media';
 }
 function selectTimelineTab(name,home=state.view==='home'){
@@ -285,6 +285,23 @@ const bookmarkOverrides=new Map(),bookmarkPending=new Set();
 function bookmarkButton(p){
  const label=p.bookmarked?'取消收藏':'收藏推文';
  return `<button type="button" class="bookmark-button${p.bookmarked?' bookmarked':''}" data-bookmark-id="${escape(p.id)}" aria-pressed="${!!p.bookmarked}" aria-label="${label}" title="${label}"${bookmarkPending.has(p.id)?' disabled':''}>${icon('bookmark')}</button>`;
+}
+function excerptBadge(p){return p.excerpted?'<span class="badge neutral excerpt-badge" title="手动摘录的推文">摘录</span>':'';}
+function excerptButton(p){
+ const label=p.excerpted?'取消摘录':'加入摘录';
+ return `<button type="button" class="button secondary post-excerpt-button" data-excerpt-id="${escape(p.id)}" aria-pressed="${!!p.excerpted}" title="${p.excerpted?'从摘录中移除，推文和媒体仍保留':'加入首页「摘录」列表'}">${label}</button>`;
+}
+async function toggleExcerpt(button){
+ if(button.disabled)return;
+ const id=button.dataset.excerptId,wanted=button.getAttribute('aria-pressed')!=='true';
+ button.disabled=true;
+ try{
+  const result=await api('/posts/'+encodeURIComponent(id)+'/excerpt','PUT',{excerpted:wanted});
+  document.querySelectorAll(`[data-excerpt-id="${CSS.escape(id)}"]`).forEach(el=>{el.setAttribute('aria-pressed',String(result.excerpted));el.textContent=result.excerpted?'取消摘录':'加入摘录';});
+  document.querySelectorAll(`#posts article[data-post-id="${CSS.escape(id)}"] > .post-body .post-header`).forEach(header=>{header.querySelector('.excerpt-badge')?.remove();if(result.excerpted)header.querySelector('.timeline-author')?.insertAdjacentHTML('afterend',excerptBadge(result));});
+  toast(result.excerpted?'已加入摘录':'已取消摘录');
+ }catch(err){toast(err.message,true);}
+ finally{button.disabled=false;}
 }
 function deletePostButton(p){
  return `<button type="button" class="post-delete-button" data-delete-post="${escape(p.id)}" aria-label="删除推文" title="删除推文">${icon('trash')}</button>`;
@@ -359,7 +376,7 @@ function postHTML(p,options={}){
  const action=p.has_replies&&!thread?`<div class="reply-preview-actions"><button type="button" class="text-button" data-open-post="${escape(p.id)}">查看回复 <span aria-hidden="true">→</span></button></div>`:'';
  const relation=role==='reply'&&p.reply_to?`<div class="thread-reply-target">回复 <button type="button" class="text-button" data-thread-parent="${escape(p.reply_to)}" aria-label="定位被回复的推文">${p.reply_preview?.username?'@'+escape(p.reply_preview.username):'这条推文'}</button></div>`:'';
  const open=role==='current'?'':` data-open-post="${escape(p.id)}" tabindex="0" aria-label="查看 @${escape(p.username)} 的推文详情"`;
- return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}<div class="post-body">${avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(p.username)} 的这条推文">@${escape(p.username)}</a><span class="timeline-date"> · ${escape(date(p.created_at))}</span></span></div>${p.repost_id?'<span class="badge neutral">转推</span>':''}${bookmarkButton(p)}${role==='current'?deletePostButton(p):''}</div>${relation}<div class="post-main"><div class="post-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(p)}${pollHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
+ return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}<div class="post-body">${avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(p.username)} 的这条推文">@${escape(p.username)}</a><span class="timeline-date"> · ${escape(date(p.created_at))}</span></span></div>${excerptBadge(p)}${p.repost_id?'<span class="badge neutral">转推</span>':''}${role==='current'?excerptButton(p):''}${bookmarkButton(p)}${role==='current'?deletePostButton(p):''}</div>${relation}<div class="post-main"><div class="post-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(p)}${pollHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
 }
 let timelinePrefetchTarget=null;
 const timelineObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>{
@@ -389,9 +406,9 @@ function updateTimelineLoader(){
 }
 function updateTimelineEmpty(){
  $('post-empty').hidden=state.postIDs.size>0;
- const filtered=$('search').value||$('kind-filter').value||state.timelineTab==='media',bookmarks=state.timelineTab==='bookmarks';
- $('post-empty').querySelector('h3').textContent=filtered?'没有找到匹配的动态':bookmarks?'还没有收藏的推文':state.timelineTab==='following'?'暂无关注动态':state.timelineTab==='replies'?'还没有保存的回复':'还没有保存的推文';
- $('empty-text').textContent=filtered?'搜索也会匹配引用推文；媒体筛选包含引用中的图片和视频。':bookmarks?(state.view==='user'?'点击推文右上角的书签即可收藏；引用推文可先点击打开详情再收藏。':'点击推文右上角的书签，即可保存到收藏。收藏不受账号首页显示开关影响。'):state.timelineTab==='following'?'前往账号主页点击「关注」。此处仅显示已关注且开启首页显示的账号已归档动态。':state.timelineTab==='replies'?'在监控账号设置中开启「包含回复」，采集后会显示该用户发出的回复。':state.view==='home'?'暂无可显示的动态。请先采集，或在「账号」中开启「在主时间线显示」。':'采集完成后，该用户的推文及引用内容会显示在这里。';
+ const filtered=$('search').value||$('kind-filter').value||state.timelineTab==='media',bookmarks=state.timelineTab==='bookmarks',excerpts=state.timelineTab==='excerpts';
+ $('post-empty').querySelector('h3').textContent=filtered?'没有找到匹配的动态':bookmarks?'还没有收藏的推文':excerpts?'还没有摘录的推文':state.timelineTab==='following'?'暂无关注动态':state.timelineTab==='replies'?'还没有保存的回复':'还没有保存的推文';
+ $('empty-text').textContent=filtered?'搜索也会匹配引用推文；媒体筛选包含引用中的图片和视频。':excerpts?'在「链接解析」中粘贴推文链接，点击「加入摘录」即可单独保存这条推文，不会采集该账号的其他推文。':bookmarks?(state.view==='user'?'点击推文右上角的书签即可收藏；引用推文可先点击打开详情再收藏。':'点击推文右上角的书签，即可保存到收藏。收藏不受账号首页显示开关影响。'):state.timelineTab==='following'?'前往账号主页点击「关注」。此处仅显示已关注且开启首页显示的账号已归档动态。':state.timelineTab==='replies'?'在监控账号设置中开启「包含回复」，采集后会显示该用户发出的回复。':state.view==='home'?'暂无可显示的动态。请先采集，或在「账号」中开启「在主时间线显示」。':'采集完成后，该用户的推文及引用内容会显示在这里。';
 }
 async function refreshPosts({preserve=false}={}){
  if(!preserve&&typeof cancelTimelinePull==='function')cancelTimelinePull();
@@ -487,6 +504,7 @@ $('posts').addEventListener('keydown',event=>{
 $('load-more').addEventListener('click',()=>loadMorePosts());
 $('posts').addEventListener('click',event=>{
   const bookmark=event.target.closest('[data-bookmark-id]');if(bookmark){event.preventDefault();toggleBookmark(bookmark);return;}
+  const excerpt=event.target.closest('[data-excerpt-id]');if(excerpt){event.preventDefault();toggleExcerpt(excerpt);return;}
   const remove=event.target.closest('[data-delete-post]');if(remove){event.preventDefault();confirmDeletePost(remove);return;}
   const image=event.target.closest('[data-image]');if(image){
    const items=[...$('posts').querySelectorAll('[data-image]')];

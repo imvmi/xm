@@ -237,6 +237,8 @@ type PostView struct {
 	SavedAt          string        `json:"saved_at"`
 	Bookmarked       bool          `json:"bookmarked"`
 	BookmarkedAt     int64         `json:"bookmarked_at"`
+	Excerpted        bool          `json:"excerpted"`
+	ExcerptedAt      int64         `json:"excerpted_at"`
 	Protected        bool          `json:"protected"`
 	SelfReply        bool          `json:"self_reply"`
 	ReplyToAuthorID  string        `json:"reply_to_author_id,omitempty"`
@@ -267,13 +269,14 @@ const replyAuthorSQL = "COALESCE(NULLIF(p.reply_to_author_id,''),(SELECT parent.
 // timeline ordering index; this keeps the first page free of a full sort.
 const rootPostSQL = "length(p.reply_to)=0"
 
-const postColumns = `p.id,p.username,p.text,p.created_at,p.first_seen,p.reply_to,p.repost_id,p.quote_id,COALESCE((SELECT protected FROM profiles u WHERE u.id=p.author_id),0),p.raw_json,p.author_id,COALESCE((SELECT MIN(target) FROM target_posts WHERE post_id=p.id),''),COALESCE((SELECT created_at FROM post_bookmarks WHERE post_id=p.id),0)` + `,` + replyAuthorSQL + `,EXISTS(SELECT 1 FROM posts child WHERE child.reply_to=p.id AND child.id<>p.id AND +child.hidden_at=0),p.hidden_at`
+const postColumns = `p.id,p.username,p.text,p.created_at,p.first_seen,p.reply_to,p.repost_id,p.quote_id,COALESCE((SELECT protected FROM profiles u WHERE u.id=p.author_id),0),p.raw_json,p.author_id,COALESCE((SELECT MIN(target) FROM target_posts WHERE post_id=p.id),''),COALESCE((SELECT created_at FROM post_bookmarks WHERE post_id=p.id),0)` + `,` + replyAuthorSQL + `,EXISTS(SELECT 1 FROM posts child WHERE child.reply_to=p.id AND child.id<>p.id AND +child.hidden_at=0),p.hidden_at,COALESCE((SELECT created_at FROM post_excerpts WHERE post_id=p.id),0)`
 
 func scanPost(row scanner) (PostView, error) {
 	var p PostView
 	var raw string
-	err := row.Scan(&p.ID, &p.Username, &p.Text, &p.CreatedAt, &p.SavedAt, &p.ReplyTo, &p.RepostID, &p.QuoteID, &p.Protected, &raw, &p.AuthorID, &p.ArchiveTarget, &p.BookmarkedAt, &p.ReplyToAuthorID, &p.HasReplies, &p.HiddenAt)
+	err := row.Scan(&p.ID, &p.Username, &p.Text, &p.CreatedAt, &p.SavedAt, &p.ReplyTo, &p.RepostID, &p.QuoteID, &p.Protected, &raw, &p.AuthorID, &p.ArchiveTarget, &p.BookmarkedAt, &p.ReplyToAuthorID, &p.HasReplies, &p.HiddenAt, &p.ExcerptedAt)
 	p.Bookmarked = p.BookmarkedAt > 0
+	p.Excerpted = p.ExcerptedAt > 0
 	p.SelfReply = p.ReplyTo != "" && p.AuthorID != "" && p.AuthorID == p.ReplyToAuthorID
 	p.Name, _ = archive.AuthorDetails([]byte(raw))
 	p.Poll = archive.ParsePoll([]byte(raw))
@@ -290,6 +293,9 @@ func listPosts(ctx context.Context, db *database.DB, target, query, kind, sectio
 func listPostsPage(ctx context.Context, db *database.DB, target, query, kind, section string, offset, limit int, before string, count bool) (PostList, error) {
 	if section == "bookmarks" {
 		return listBookmarkedPosts(ctx, db, target, query, kind, offset, limit, before, count)
+	}
+	if section == "excerpts" {
+		return listExcerptPosts(ctx, db, query, kind, offset, limit, before, count)
 	}
 	result := PostList{Items: []PostView{}, Offset: offset, Limit: limit}
 	from, where, orderID, args := timelineSource(db, target, false, section == "following")

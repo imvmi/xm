@@ -62,10 +62,29 @@ func DownloadPending(ctx context.Context, s *Store, cfg Config, target string, v
 }
 
 func downloadPendingWithClient(ctx context.Context, s *Store, cfg Config, target string, verify bool, c *http.Client) (DownloadSummary, error) {
+	return downloadJobsWithClient(ctx, s, cfg, func() ([]MediaJob, error) { return s.MediaJobs(target, verify) }, c)
+}
+
+// DownloadPostMedia downloads the runnable media of specific posts, such as an
+// excerpt that belongs to no account and is therefore outside account runs.
+func DownloadPostMedia(ctx context.Context, s *Store, cfg Config, postIDs []string) (DownloadSummary, error) {
+	var summary DownloadSummary
+	if len(postIDs) == 0 {
+		return summary, nil
+	}
+	c, err := DownloadHTTPClient(cfg.Proxy, time.Duration(cfg.RequestTimeout)*time.Second)
+	if err != nil {
+		return summary, err
+	}
+	defer c.CloseIdleConnections()
+	return downloadJobsWithClient(ctx, s, cfg, func() ([]MediaJob, error) { return s.PostMediaJobs(postIDs) }, c)
+}
+
+func downloadJobsWithClient(ctx context.Context, s *Store, cfg Config, load func() ([]MediaJob, error), c *http.Client) (DownloadSummary, error) {
 	s.mediaStagingMu.Lock()
 	defer s.mediaStagingMu.Unlock()
 	var summary DownloadSummary
-	jobs, err := s.MediaJobs(target, verify)
+	jobs, err := load()
 	if err != nil {
 		return summary, err
 	}

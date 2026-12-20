@@ -50,7 +50,7 @@
         <div class="profile-layout">
           <div class="profile-feed" id="home-feed">
             <header class="profile-top" data-timeline-top><button id="post-detail-back" class="icon-button" type="button" aria-label="返回上一页" hidden>←</button><div><h1><button id="home-feed-title" class="timeline-top-button" type="button" aria-label="主时间线，返回顶部" title="返回顶部">主时间线</button></h1><span id="home-timeline-description" class="muted">已开启首页显示的账号 · 按发布时间倒序</span></div><a id="open-resolve" class="icon-button" href="#resolve" aria-label="解析推文链接" title="解析推文链接"><svg aria-hidden="true"><use href="#i-link"/></svg></a></header>
-            <div class="timeline-tabs" role="tablist" aria-label="主时间线类型"><button id="home-tab-all" type="button" role="tab" aria-controls="timeline-panel" aria-selected="true" class="selected">全部</button><button id="home-tab-following" type="button" role="tab" aria-controls="timeline-panel" aria-selected="false" tabindex="-1">关注</button><button id="home-tab-bookmarks" type="button" role="tab" aria-controls="timeline-panel" aria-selected="false" tabindex="-1">收藏</button></div>
+            <div class="timeline-tabs" role="tablist" aria-label="主时间线类型"><button id="home-tab-all" type="button" role="tab" aria-controls="timeline-panel" aria-selected="true" class="selected">全部</button><button id="home-tab-following" type="button" role="tab" aria-controls="timeline-panel" aria-selected="false" tabindex="-1">关注</button><button id="home-tab-bookmarks" type="button" role="tab" aria-controls="timeline-panel" aria-selected="false" tabindex="-1">收藏</button><button id="home-tab-excerpts" type="button" role="tab" aria-controls="timeline-panel" aria-selected="false" tabindex="-1">摘录</button></div>
           </div>
           <aside class="profile-aside"><div class="profile-info"><h2>你的动态时间线</h2><p>汇集已开启首页显示的账号动态。可在「账号」中调整；隐藏不影响采集与归档。引用内容随原推文展示。</p><a href="#accounts" class="button secondary wide">浏览账号归档</a></div></aside>
         </div>
@@ -58,16 +58,16 @@
       <section id="view-resolve" class="view" hidden>
         <div class="resolve-page">
           <a href="#home" class="resolve-back">← 返回首页</a>
-          <header class="resolve-heading"><div><h1>链接解析</h1><p>输入一条 X 推文链接，获取图片、视频和动图的媒体直链。</p></div><span class="resolve-privacy">仅解析 · 不归档</span></header>
+          <header class="resolve-heading"><div><h1>链接解析</h1><p>输入一条 X 推文链接，获取图片、视频和动图的媒体直链；也可以把这条推文加入摘录。</p></div><span class="resolve-privacy">默认不归档</span></header>
           <form id="resolve-form" class="resolve-input-panel">
             <label for="resolve-url">推文链接</label>
             <div class="resolve-input-row"><input id="resolve-url" type="url" required maxlength="2048" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://x.com/username/status/…" aria-describedby="resolve-help"><button id="resolve-submit" class="button primary" type="submit">获取媒体</button><button id="resolve-cancel" class="button secondary" type="button" hidden>取消</button></div>
-            <p id="resolve-help" class="field-help">支持 x.com 和 twitter.com 链接。使用已配置的 X 登录状态，不保存推文、媒体或解析历史。</p>
+            <p id="resolve-help" class="field-help">支持 x.com 和 twitter.com 链接。使用已配置的 X 登录状态。解析本身不保存推文、媒体或解析历史；点击「加入摘录」后才会归档这条推文。</p>
             <p id="resolve-status" role="status" aria-live="polite" hidden></p>
             <p id="resolve-error" class="form-error" role="alert" hidden></p>
           </form>
           <div id="resolve-empty" class="resolve-empty"><svg aria-hidden="true"><use href="#i-link"/></svg><h2>从一条链接开始</h2><p>解析后可预览媒体、选择视频版本并复制直链。</p><span>无须添加账号或创建采集任务</span></div>
-          <section id="resolve-result" aria-label="解析结果" hidden><div class="resolve-result-heading"><h2 id="resolve-result-count">媒体资源</h2><button id="resolve-copy-all" class="button secondary" type="button">复制全部直链</button></div><p class="resolve-network-note">预览与原文件由你的浏览器直接访问 X 媒体服务器；预览失败时仍可复制直链。直链可能失效，可重新解析获取。</p><div id="resolve-posts"></div></section>
+          <section id="resolve-result" aria-label="解析结果" hidden><div class="resolve-result-heading"><h2 id="resolve-result-count">媒体资源</h2><div class="resolve-result-actions"><button id="resolve-excerpt" class="button primary" type="button">加入摘录</button><button id="resolve-copy-all" class="button secondary" type="button">复制全部直链</button></div></div><p id="resolve-excerpt-status" class="resolve-excerpt-status" role="status" aria-live="polite" hidden></p><p class="resolve-network-note">预览与原文件由你的浏览器直接访问 X 媒体服务器；预览失败时仍可复制直链。直链可能失效，可重新解析获取。</p><div id="resolve-posts"></div></section>
         </div>
       </section>
       <section id="view-archive" class="view" hidden>

@@ -61,6 +61,11 @@ CREATE TABLE IF NOT EXISTS post_bookmarks (
  created_at INTEGER NOT NULL CHECK(created_at>0)
 );
 CREATE INDEX IF NOT EXISTS post_bookmarks_recent ON post_bookmarks(created_at,post_id);
+CREATE TABLE IF NOT EXISTS post_excerpts (
+ post_id TEXT PRIMARY KEY REFERENCES posts(id) ON DELETE CASCADE,
+ created_at INTEGER NOT NULL CHECK(created_at>0)
+);
+CREATE INDEX IF NOT EXISTS post_excerpts_recent ON post_excerpts(created_at,post_id);
 CREATE TABLE IF NOT EXISTS target_posts (
  target TEXT NOT NULL, post_id TEXT NOT NULL REFERENCES posts(id), PRIMARY KEY(target,post_id)
 );
@@ -381,8 +386,10 @@ func (s *Store) TargetMediaCounts(target string) (done, total int, err error) {
 	return
 }
 
+const mediaJobColumns = `SELECT post_id,media_id,kind,source_url,local_path,status,bytes,sha256,storage_id,object_key,posts.author_id,posts.username,attempts,next_attempt,media.updated_at FROM media JOIN posts ON posts.id=media.post_id WHERE status NOT IN ('ignored','deleted')`
+
 func (s *Store) MediaJobs(target string, includeDone bool) ([]MediaJob, error) {
-	query := `SELECT post_id,media_id,kind,source_url,local_path,status,bytes,sha256,storage_id,object_key,posts.author_id,posts.username,attempts,next_attempt,media.updated_at FROM media JOIN posts ON posts.id=media.post_id WHERE status NOT IN ('ignored','deleted')`
+	query := mediaJobColumns
 	var args []any
 	if !includeDone {
 		query += " AND (status='pending' OR (status='failed' AND next_attempt<=?))"
@@ -392,7 +399,25 @@ func (s *Store) MediaJobs(target string, includeDone bool) ([]MediaJob, error) {
 		query += targetMediaFilter
 		args = append(args, target)
 	}
-	query += " ORDER BY post_id,media_id"
+	return s.queryMediaJobs(query+" ORDER BY post_id,media_id", args...)
+}
+
+// PostMediaJobs lists undownloaded media of the given posts. Unlike scheduled
+// runs it does not wait for a failed item's backoff: the administrator asked
+// for these posts now.
+func (s *Store) PostMediaJobs(postIDs []string) ([]MediaJob, error) {
+	if len(postIDs) == 0 {
+		return nil, nil
+	}
+	args := make([]any, len(postIDs))
+	for i, id := range postIDs {
+		args[i] = id
+	}
+	query := mediaJobColumns + " AND status IN ('pending','failed') AND post_id IN (" + strings.TrimRight(strings.Repeat("?,", len(args)), ",") + ") ORDER BY post_id,media_id"
+	return s.queryMediaJobs(query, args...)
+}
+
+func (s *Store) queryMediaJobs(query string, args ...any) ([]MediaJob, error) {
 	r, err := s.DB.Query(query, args...)
 	if err != nil {
 		return nil, err

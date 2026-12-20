@@ -19,16 +19,30 @@ func ResolvePost(parent context.Context, cfg Config, cookies Cookies, link strin
 	return resolvePost(parent, cfg, cookies, link, nil)
 }
 
+// FetchPost reads one post through the same browser path as the link
+// resolver, but returns it in archive form so it can be saved.
+func FetchPost(parent context.Context, cfg Config, cookies Cookies, link string) (Post, error) {
+	return fetchPost(parent, cfg, cookies, link, nil)
+}
+
 func resolvePost(parent context.Context, cfg Config, cookies Cookies, link string, setup func(context.Context) error) (ResolvedPost, error) {
-	id, targetURL, err := PostLink(link)
+	p, err := fetchPost(parent, cfg, cookies, link, setup)
 	if err != nil {
 		return ResolvedPost{}, err
+	}
+	return resolvedPost(p), nil
+}
+
+func fetchPost(parent context.Context, cfg Config, cookies Cookies, link string, setup func(context.Context) error) (Post, error) {
+	id, targetURL, err := PostLink(link)
+	if err != nil {
+		return Post{}, err
 	}
 	ctx, cancel := context.WithTimeout(parent, 75*time.Second)
 	defer cancel()
 	browser, closeBrowser, err := newBrowserContext(ctx, cfg, true)
 	if err != nil {
-		return ResolvedPost{}, err
+		return Post{}, err
 	}
 	defer closeBrowser()
 	err = chromedp.Do(browser, chromedp.Func(func(c context.Context, t *chromedp.Target) error {
@@ -54,20 +68,20 @@ func resolvePost(parent context.Context, cfg Config, cookies Cookies, link strin
 	}))
 	if err != nil {
 		if ctx.Err() != nil {
-			return ResolvedPost{}, ctx.Err()
+			return Post{}, ctx.Err()
 		}
 		if FailureKind(err) == "browser_setup" {
-			return ResolvedPost{}, err
+			return Post{}, err
 		}
-		return ResolvedPost{}, fmt.Errorf("%s：%s", browserStartError(cfg), browserConnectionReason(err))
+		return Post{}, fmt.Errorf("%s：%s", browserStartError(cfg), browserConnectionReason(err))
 	}
 	if setup != nil {
 		if err := setup(browser); err != nil {
-			return ResolvedPost{}, err
+			return Post{}, err
 		}
 	}
 	type outcome struct {
-		post ResolvedPost
+		post Post
 		err  error
 	}
 	results := make(chan outcome, 1)
@@ -107,7 +121,7 @@ func resolvePost(parent context.Context, cfg Config, cookies Cookies, link strin
 						return err
 					}))
 					if err == nil {
-						out.post, out.err = ParseResolvedPost(data, id)
+						out.post, out.err = ParseDetailPost(data, id)
 						break
 					}
 					select {
@@ -129,9 +143,9 @@ func resolvePost(parent context.Context, cfg Config, cookies Cookies, link strin
 	}()
 	if err := navigateChromeDocument(browser, targetURL); err != nil {
 		if ctx.Err() != nil {
-			return ResolvedPost{}, ctx.Err()
+			return Post{}, ctx.Err()
 		}
-		return ResolvedPost{}, errors.New("无法打开 X 推文，请检查服务器网络与代理")
+		return Post{}, errors.New("无法打开 X 推文，请检查服务器网络与代理")
 	}
 	// Surface login redirects while waiting; do not require a specific sidebar
 	// layout when the authenticated detail response is already available.
@@ -141,20 +155,20 @@ func resolvePost(parent context.Context, cfg Config, cookies Cookies, link strin
 		select {
 		case result := <-results:
 			if ctx.Err() != nil {
-				return ResolvedPost{}, ctx.Err()
+				return Post{}, ctx.Err()
 			}
 			return result.post, result.err
 		case <-ctx.Done():
-			return ResolvedPost{}, ctx.Err()
+			return Post{}, ctx.Err()
 		case <-browser.Done():
 			if ctx.Err() != nil {
-				return ResolvedPost{}, ctx.Err()
+				return Post{}, ctx.Err()
 			}
-			return ResolvedPost{}, errors.New("解析浏览器连接已中断，请重试")
+			return Post{}, errors.New("解析浏览器连接已中断，请重试")
 		case <-ticker.C:
 			login, _ := chromedp.Run(browser, chromedp.Evaluate[bool](`location.pathname.startsWith('/i/flow/login') || location.pathname.startsWith('/account/access')`))
 			if login {
-				return ResolvedPost{}, fail("auth", "X 登录已失效或需要验证，请在设置中更新 Cookie")
+				return Post{}, fail("auth", "X 登录已失效或需要验证，请在设置中更新 Cookie")
 			}
 		}
 	}
