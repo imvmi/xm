@@ -56,7 +56,7 @@ function showLogin() {
   $('app').hidden=true;$('login-view').hidden=false;
   for(const id of ['posts','user-list','profile-header','profile-summary','runs'])$(id).replaceChildren();
   $('notification-form').reset();$('notification-channels').replaceChildren();$('notification-deliveries').replaceChildren();
-  $('large-image').removeAttribute('src');$('cookie-content').value='';$('proxy-url').value='';$('cookie-api-form').reset();$('cookie-api-result').textContent='';$('rate-limit-reset-result').textContent='';$('media-retry-reset-result').textContent='';$('media-staging-usage').textContent='';$('media-staging-result').textContent='';$('cookie-api-token-help').textContent='';
+  $('large-image').removeAttribute('src');$('cookie-content').value='';$('proxy-url').value='';$('cookie-api-form').reset();$('cookie-api-result').textContent='';$('rate-limit-reset-result').textContent='';$('media-retry-reset-result').textContent='';$('media-staging-usage').textContent='';$('media-staging-result').textContent='';$('media-deletions-status').textContent='';$('cookie-api-token-help').textContent='';
   document.querySelectorAll('dialog[open]').forEach(d=>d.close());
   $('notification-editor').hidden=true;state.monitors=[];monitorListReady=false;monitorRequest++;accountPending.clear();accountExpanded.clear();accountScroll=0;accountRestoring=false;state.users=[];state.settings=null;state.overview=null;state.navRequest++;
 }
@@ -303,25 +303,54 @@ async function toggleExcerpt(button){
  }catch(err){toast(err.message,true);}
  finally{button.disabled=false;}
 }
-function deletePostButton(p){
- return `<button type="button" class="post-delete-button" data-delete-post="${escape(p.id)}" aria-label="删除推文" title="删除推文">${icon('trash')}</button>`;
+function postMenuButton(p){
+ return `<span class="post-menu-wrap"><button type="button" class="post-menu-button" data-post-menu="${escape(p.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="更多操作" title="更多操作">${icon('more')}</button></span>`;
 }
-let postDeleteID='',postDeleting=false;
-function confirmDeletePost(button){
+let postDeleteID='',postDeleteReplies=false,postDeleting=false;
+let postMenuListening=false;
+function listenPostMenu(){
+ if(postMenuListening)return;postMenuListening=true;
+ document.addEventListener('click',event=>{if(!event.target.closest('.post-menu-wrap'))closePostMenu();});
+ document.addEventListener('keydown',event=>{
+  const menu=document.querySelector('.post-menu');if(!menu)return;
+  if(event.key==='Escape'){event.preventDefault();closePostMenu(true);return;}
+  if(!['ArrowDown','ArrowUp'].includes(event.key)||!menu.contains(document.activeElement))return;
+  const items=[...menu.querySelectorAll('[role="menuitem"]')],i=items.indexOf(document.activeElement);
+  event.preventDefault();items[(i+(event.key==='ArrowDown'?1:items.length-1))%items.length].focus();
+ });
+}
+function closePostMenu(focusButton=false){
+ const menu=document.querySelector('.post-menu');if(!menu)return;
+ const button=menu.parentElement.querySelector('[data-post-menu]');
+ menu.remove();if(button){button.setAttribute('aria-expanded','false');if(focusButton)button.focus();}
+}
+function togglePostMenu(button){
+ listenPostMenu();
+ const open=button.getAttribute('aria-expanded')==='true';closePostMenu();if(open)return;
+ const id=escape(button.dataset.postMenu);
+ button.insertAdjacentHTML('afterend',`<div class="post-menu" role="menu" aria-label="推文操作"><button type="button" role="menuitem" class="danger-item" data-delete-post="${id}">${icon('trash')}删除推文</button><button type="button" role="menuitem" class="danger-item" data-delete-post="${id}" data-delete-replies="1">${icon('trash')}删除推文及所有回复</button></div>`);
+ button.setAttribute('aria-expanded','true');
+ button.nextElementSibling.querySelector('[role="menuitem"]').focus();
+}
+function confirmDeletePost(item){
  if(postDeleting)return;
- postDeleteID=button.dataset.deletePost;$('post-delete-confirm').disabled=false;$('post-delete-confirm').textContent='确认删除';
+ postDeleteID=item.dataset.deletePost;postDeleteReplies=item.dataset.deleteReplies==='1';closePostMenu();
+ $('post-delete-title').textContent=postDeleteReplies?'删除这条推文及所有回复？':'删除这条推文？';
+ $('post-delete-text').textContent=postDeleteReplies?'这条推文和它下面已归档的全部回复（含多级回复、所有作者）都会删除：图片和视频文件永久删除，无法恢复；文字从时间线、收藏和搜索中隐藏，之后的采集也不会再把它们加回来。':'推文的图片和视频文件会被永久删除，无法恢复；文字会从时间线、收藏和搜索中隐藏。之后的采集也不会再把它加回来。';
+ const confirm=$('post-delete-confirm');confirm.disabled=false;confirm.textContent=postDeleteReplies?'删除推文及回复':'确认删除';
  $('post-delete-dialog').showModal();
 }
 async function deletePost(){
  const id=postDeleteID;if(!id||postDeleting)return;
+ const label=postDeleteReplies?'删除推文及回复':'确认删除';
  postDeleting=true;const button=$('post-delete-confirm');button.disabled=true;button.textContent='正在删除…';
  try{
-  const result=await api('/posts/'+encodeURIComponent(id),'DELETE');
+  const result=await api('/posts/'+encodeURIComponent(id)+(postDeleteReplies?'?replies=1':''),'DELETE');
   $('post-delete-dialog').close();
   document.querySelectorAll(`#posts article[data-post-id="${CSS.escape(id)}"]`).forEach(el=>el.remove());
   toast(result.message||'推文已删除',result.media_failed>0);
   if(state.focusPost===id&&typeof leavePostDetail==='function')leavePostDetail();
- }catch(err){toast(err.message,true);button.disabled=false;button.textContent='确认删除';}
+ }catch(err){toast(err.message,true);button.disabled=false;button.textContent=label;}
  finally{postDeleting=false;}
 }
 function reconcileBookmarks(items,revision){
@@ -376,7 +405,7 @@ function postHTML(p,options={}){
  const action=p.has_replies&&!thread?`<div class="reply-preview-actions"><button type="button" class="text-button" data-open-post="${escape(p.id)}">查看回复 <span aria-hidden="true">→</span></button></div>`:'';
  const relation=role==='reply'&&p.reply_to?`<div class="thread-reply-target">回复 <button type="button" class="text-button" data-thread-parent="${escape(p.reply_to)}" aria-label="定位被回复的推文">${p.reply_preview?.username?'@'+escape(p.reply_preview.username):'这条推文'}</button></div>`:'';
  const open=role==='current'?'':` data-open-post="${escape(p.id)}" tabindex="0" aria-label="查看 @${escape(p.username)} 的推文详情"`;
- return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}<div class="post-body">${avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(p.username)} 的这条推文">@${escape(p.username)}</a><span class="timeline-date"> · ${escape(date(p.created_at))}</span></span></div>${excerptBadge(p)}${p.repost_id?'<span class="badge neutral">转推</span>':''}${role==='current'?excerptButton(p):''}${bookmarkButton(p)}${role==='current'?deletePostButton(p):''}</div>${relation}<div class="post-main"><div class="post-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(p)}${pollHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
+ return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}<div class="post-body">${avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(p.username)} 的这条推文">@${escape(p.username)}</a><span class="timeline-date"> · ${escape(date(p.created_at))}</span></span></div>${excerptBadge(p)}${p.repost_id?'<span class="badge neutral">转推</span>':''}${role==='current'?excerptButton(p):''}${bookmarkButton(p)}${role==='current'?postMenuButton(p):''}</div>${relation}<div class="post-main"><div class="post-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(p)}${pollHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
 }
 let timelinePrefetchTarget=null;
 const timelineObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>{
@@ -505,6 +534,7 @@ $('load-more').addEventListener('click',()=>loadMorePosts());
 $('posts').addEventListener('click',event=>{
   const bookmark=event.target.closest('[data-bookmark-id]');if(bookmark){event.preventDefault();toggleBookmark(bookmark);return;}
   const excerpt=event.target.closest('[data-excerpt-id]');if(excerpt){event.preventDefault();toggleExcerpt(excerpt);return;}
+  const menu=event.target.closest('[data-post-menu]');if(menu){event.preventDefault();togglePostMenu(menu);return;}
   const remove=event.target.closest('[data-delete-post]');if(remove){event.preventDefault();confirmDeletePost(remove);return;}
   const image=event.target.closest('[data-image]');if(image){
    const items=[...$('posts').querySelectorAll('[data-image]')];
@@ -859,6 +889,9 @@ async function refreshMediaStaging(){
  $('media-staging-usage').textContent=`暂存占用 ${bytes(u.bytes)} / ${bytes(data.limit_bytes)} · 可清理断点 ${bytes(u.partial_bytes)} · 完整待处理文件 ${bytes(u.complete_bytes)}`;
 }
 $('media-staging-refresh').addEventListener('click',()=>action($('media-staging-refresh'),refreshMediaStaging));
+function showMediaDeletions(r){$('media-deletions-status').textContent=r.pending?`还有 ${r.pending} 个已删除推文的媒体文件未能删除，每 10 分钟自动重试。`:'已删除推文的媒体文件都已清理完毕。';}
+$('media-deletions-refresh').addEventListener('click',()=>action($('media-deletions-refresh'),async()=>showMediaDeletions(await api('/media/deletions'))));
+$('media-deletions-retry').addEventListener('click',()=>action($('media-deletions-retry'),async()=>{const r=await api('/media/deletions/retry','POST');showMediaDeletions(r);toast(r.pending?`仍有 ${r.pending} 个文件未能删除`:'媒体文件已清理完毕',r.pending>0);}));
 $('media-staging-clear').addEventListener('click',()=>$('media-staging-dialog').showModal());
 $('media-staging-confirm').addEventListener('click',()=>{
  action($('media-staging-confirm'),async()=>{

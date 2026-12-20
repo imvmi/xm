@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -124,7 +125,7 @@ func TestDeletePostBrowser(t *testing.T) {
 	}
 	a := testApp(t)
 	target := archive.Post{ID: "100", Username: "alice", Text: "详情页删除这条推文。"}
-	if err := a.store.SavePosts("alice", []archive.Post{target, {ID: "200", Username: "alice", Text: "引用了将被删除的推文。", QuoteID: "100", Quote: &target}}); err != nil {
+	if err := a.store.SavePosts("alice", []archive.Post{target, {ID: "200", Username: "alice", Text: "引用了将被删除的推文。", QuoteID: "100", Quote: &target}, {ID: "300", Username: "alice", Text: "一条回复。", ReplyTo: "100"}}); err != nil {
 		t.Fatal(err)
 	}
 	seedMonitor(t, a, "alice")
@@ -173,23 +174,94 @@ func TestDeletePostBrowser(t *testing.T) {
 	password, _ := json.Marshal(testPassword)
 	eval(`(()=>{$('username').value='admin';$('password').value=` + string(password) + `;document.querySelector('#login-form button[type="submit"]').click();return true})()`)
 	wait(`state.authenticated && !state.postsLoading && state.postIDs.size===2`)
-	if !eval(`!document.querySelector('[data-delete-post]')`) {
-		t.Fatal("delete button must only appear on the detail page")
+	if !eval(`!document.querySelector('[data-post-menu]')`) {
+		t.Fatal("post menu must only appear on the detail page")
 	}
 	eval(`(()=>{location.hash='post/100';return true})()`)
-	wait(`state.focusPost==='100' && !state.postsLoading && !!document.querySelector('[data-delete-post="100"]')`)
-	if !eval(`document.querySelector('[data-bookmark-id="100"]').nextElementSibling===document.querySelector('[data-delete-post="100"]')`) {
-		t.Fatal("delete button should sit next to the bookmark button")
+	wait(`state.focusPost==='100' && !state.postsLoading && !!document.querySelector('[data-post-menu="100"]') && !!document.querySelector('article[data-post-id="300"]')`)
+	if !eval(`document.querySelector('[data-bookmark-id="100"]').nextElementSibling.contains(document.querySelector('[data-post-menu="100"]')) && !document.querySelector('[data-delete-post]')`) {
+		t.Fatal("menu button should sit next to the bookmark button, with the menu closed")
 	}
 	screenshot("detail.png")
-	eval(`(()=>{document.querySelector('[data-delete-post="100"]').click();return true})()`)
-	wait(`$('post-delete-dialog').open`)
+	eval(`(()=>{document.querySelector('[data-post-menu="100"]').click();return true})()`)
+	wait(`document.querySelectorAll('.post-menu [role="menuitem"]').length===2 && document.activeElement.matches('.post-menu [role="menuitem"]')`)
+	screenshot("menu.png")
+	eval(`(()=>{document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return true})()`)
+	wait(`!document.querySelector('.post-menu') && document.activeElement.dataset.postMenu==='100'`)
+	eval(`(()=>{document.querySelector('[data-post-menu="100"]').click();return true})()`)
+	wait(`!!document.querySelector('[data-delete-replies="1"]')`)
+	eval(`(()=>{document.querySelector('[data-delete-replies="1"]').click();return true})()`)
+	wait(`$('post-delete-dialog').open && $('post-delete-title').textContent.includes('所有回复') && !document.querySelector('.post-menu')`)
 	screenshot("confirm.png")
 	eval(`(()=>{$('post-delete-confirm').click();return true})()`)
 	wait(`!state.focusPost && !state.postsLoading && state.postIDs.size===1 && !!document.querySelector('.quote-deleted')`)
 	screenshot("after.png")
-	var hidden int64
-	if err := a.store.DB.QueryRow("SELECT hidden_at FROM posts WHERE id='100'").Scan(&hidden); err != nil || hidden == 0 {
-		t.Fatal("post was not hidden", err)
+	var hidden int
+	if err := a.store.DB.QueryRow("SELECT COUNT(*) FROM posts WHERE id IN ('100','300') AND hidden_at>0").Scan(&hidden); err != nil || hidden != 2 {
+		t.Fatal("post and reply were not hidden", err, hidden)
 	}
+}
+
+func TestDeletePostWithRepliesAndRetry(t *testing.T) {
+	a := testApp(t)
+	b := login(t, a)
+	posts := []archive.Post{
+		{ID: "100", AuthorID: "1", Username: "alice", Text: "root"},
+		{ID: "110", AuthorID: "2", Username: "bob", Text: "reply", ReplyTo: "100", Assets: []archive.Asset{{ID: "m1", Kind: "photo", URL: "https://pbs.twimg.com/media/r.jpg"}}},
+		{ID: "120", AuthorID: "1", Username: "alice", Text: "nested", ReplyTo: "110"},
+		{ID: "130", AuthorID: "3", Username: "carol", Text: "other thread"},
+	}
+	if err := a.store.SavePosts("alice", posts); err != nil {
+		t.Fatal(err)
+	}
+	dataDir := a.Config().DataDir
+	rel := "media/users/bob_2/reply.jpg"
+	if err := os.MkdirAll(filepath.Join(dataDir, "media/users/bob_2"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, filepath.FromSlash(rel)), []byte("jpg"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate a remote object whose storage is unavailable: the delete must
+	// hide everything, keep the reference and leave it for the retry.
+	if _, err := a.store.DB.Exec("UPDATE media SET status='done',storage_id='local',local_path=?,object_key='',bytes=3,sha256='aa' WHERE post_id='110'", rel); err != nil {
+		t.Fatal(err)
+	}
+	mediaRoot := filepath.Join(dataDir, "media")
+	if err := os.Chmod(filepath.Join(mediaRoot, "users/bob_2"), 0500); err != nil {
+		t.Fatal(err)
+	}
+	response := b.request("DELETE", "/api/posts/100?replies=1", nil, "http://localhost", true)
+	ok(t, response, 200)
+	var result struct {
+		Posts  int `json:"posts"`
+		Failed int `json:"media_failed"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil || result.Posts != 3 {
+		t.Fatal("unexpected delete result", err, response.Body.String())
+	}
+	var hidden int
+	if err := a.store.DB.QueryRow("SELECT COUNT(*) FROM posts WHERE hidden_at>0").Scan(&hidden); err != nil || hidden != 3 {
+		t.Fatal("reply tree not hidden", err, hidden)
+	}
+	if os.Geteuid() != 0 && result.Failed == 1 {
+		pending := b.request("GET", "/api/media/deletions", nil, "http://localhost", true)
+		ok(t, pending, 200)
+		if !strings.Contains(pending.Body.String(), `"pending":1`) {
+			t.Fatal("pending deletion not reported", pending.Body.String())
+		}
+	}
+	if err := os.Chmod(filepath.Join(mediaRoot, "users/bob_2"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	retry := b.request("POST", "/api/media/deletions/retry", nil, "http://localhost", true)
+	ok(t, retry, 200)
+	if !strings.Contains(retry.Body.String(), `"pending":0`) {
+		t.Fatal("retry did not clear pending deletions", retry.Body.String())
+	}
+	if _, err := os.Stat(filepath.Join(dataDir, filepath.FromSlash(rel))); !os.IsNotExist(err) {
+		t.Fatal("reply media file was not removed", err)
+	}
+	// Without the flag only the post itself is deleted.
+	ok(t, b.request("DELETE", "/api/posts/130", nil, "http://localhost", true), 200)
 }
