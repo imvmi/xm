@@ -72,13 +72,30 @@ func (a *App) setBookmark(w http.ResponseWriter, r *http.Request) {
 }
 
 func parseBookmarkCursor(cursor string) (int64, string, error) {
+	return parseMarkCursor(bookmarkMarks, cursor)
+}
+
+// markedList describes a hand-maintained post list ordered by the time each
+// post was marked: bookmarks and excerpts share pagination and filtering.
+type markedList struct {
+	table, prefix, name string
+	at                  func(PostView) int64
+}
+
+var (
+	bookmarkMarks = markedList{table: "post_bookmarks", prefix: "b", name: "收藏", at: func(p PostView) int64 { return p.BookmarkedAt }}
+	excerptMarks  = markedList{table: "post_excerpts", prefix: "e", name: "摘录", at: func(p PostView) int64 { return p.ExcerptedAt }}
+)
+
+func parseMarkCursor(list markedList, cursor string) (int64, string, error) {
+	invalid := errors.New("无效的" + list.name + "分页游标")
 	parts := strings.Split(cursor, ":")
-	if len(parts) != 3 || parts[0] != "b" || !validPostID(parts[2]) {
-		return 0, "", errors.New("无效的收藏分页游标")
+	if len(parts) != 3 || parts[0] != list.prefix || !validPostID(parts[2]) {
+		return 0, "", invalid
 	}
 	at, err := strconv.ParseInt(parts[1], 10, 64)
 	if err != nil || at <= 0 || strconv.FormatInt(at, 10) != parts[1] {
-		return 0, "", errors.New("无效的收藏分页游标")
+		return 0, "", invalid
 	}
 	return at, parts[2], nil
 }
@@ -86,9 +103,18 @@ func parseBookmarkCursor(cursor string) (int64, string, error) {
 // Global bookmarks intentionally ignore monitor visibility. Account bookmarks
 // include archived roots and their quoted posts, without changing associations.
 func listBookmarkedPosts(ctx context.Context, db *database.DB, target, query, kind string, offset, limit int, before string, count bool) (PostList, error) {
+	return listMarkedPosts(ctx, db, bookmarkMarks, target, query, kind, offset, limit, before, count)
+}
+
+// Excerpts belong to no account, so the list is global only.
+func listExcerptPosts(ctx context.Context, db *database.DB, query, kind string, offset, limit int, before string, count bool) (PostList, error) {
+	return listMarkedPosts(ctx, db, excerptMarks, "", query, kind, offset, limit, before, count)
+}
+
+func listMarkedPosts(ctx context.Context, db *database.DB, list markedList, target, query, kind string, offset, limit int, before string, count bool) (PostList, error) {
 	result := PostList{Items: []PostView{}, Offset: offset, Limit: limit, Total: -1}
 	args := []any{}
-	from := " FROM post_bookmarks b JOIN posts p ON p.id=b.post_id"
+	from := " FROM " + list.table + " b JOIN posts p ON p.id=b.post_id"
 	where := " WHERE +p.hidden_at=0"
 	if target != "" {
 		// MariaDB cannot correlate the recursive anchor, so start from the
@@ -114,7 +140,7 @@ func listBookmarkedPosts(ctx context.Context, db *database.DB, target, query, ki
 			return result, err
 		}
 	}
-	ranges, err := bookmarkRanges(before)
+	ranges, err := markRanges(list, before)
 	if err != nil {
 		return result, err
 	}
@@ -151,7 +177,7 @@ func listBookmarkedPosts(ctx context.Context, db *database.DB, target, query, ki
 	}
 	if len(result.Items) > 0 {
 		last := result.Items[len(result.Items)-1]
-		result.NextCursor = fmt.Sprintf("b:%d:%s", last.BookmarkedAt, last.ID)
+		result.NextCursor = fmt.Sprintf("%s:%d:%s", list.prefix, list.at(last), last.ID)
 	}
 	if err = attachPosts(ctx, db, result.Items); err != nil {
 		return result, err

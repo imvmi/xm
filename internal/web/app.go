@@ -44,6 +44,8 @@ type App struct {
 	refreshIdentity    func(context.Context, archive.Config, archive.Cookies, archive.TargetIdentity, []string, string) (archive.Profile, error)
 	checkChrome        func(context.Context, archive.Config, *archive.Cookies) (archive.ChromeInfo, error)
 	resolvePost        func(context.Context, archive.Config, archive.Cookies, string) (archive.ResolvedPost, error)
+	fetchPost          func(context.Context, archive.Config, archive.Cookies, string) (archive.Post, error)
+	downloadPostMedia  func(context.Context, *archive.Store, archive.Config, []string) (archive.DownloadSummary, error)
 	resolving          atomic.Bool
 	cacheLockMu        sync.Mutex
 	cacheLocks         map[string]*cacheEntryLock
@@ -232,6 +234,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /api/logout", a.auth.logout)
 	mux.HandleFunc("GET /api/overview", readTimeout(postReadTimeout, a.overview))
 	mux.HandleFunc("PUT /api/posts/{id}/bookmark", a.setBookmark)
+	mux.HandleFunc("PUT /api/posts/{id}/excerpt", a.setExcerpt)
+	mux.HandleFunc("POST /api/excerpts", a.addExcerpt)
 	mux.HandleFunc("DELETE /api/posts/{id}", a.deletePost)
 	mux.HandleFunc("GET /api/credentials", a.listAPICredentials)
 	mux.HandleFunc("POST /api/credentials", a.saveAPICredential)
@@ -1182,7 +1186,7 @@ func (a *App) posts(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch q.Get("section") {
-	case "", "posts", "replies", "media", "bookmarks", "following":
+	case "", "posts", "replies", "media", "bookmarks", "following", "excerpts":
 	default:
 		problem(w, 400, "无效的动态类型")
 		return
@@ -1191,10 +1195,18 @@ func (a *App) posts(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "关注动态仅用于主时间线")
 		return
 	}
+	if q.Get("section") == "excerpts" && q.Get("target") != "" {
+		problem(w, 400, "摘录仅用于主时间线")
+		return
+	}
 	before := q.Get("before")
 	validCursor := before == "" || validPostID(before)
 	if q.Get("section") == "bookmarks" && before != "" {
 		_, _, err := parseBookmarkCursor(before)
+		validCursor = err == nil
+	}
+	if q.Get("section") == "excerpts" && before != "" {
+		_, _, err := parseMarkCursor(excerptMarks, before)
 		validCursor = err == nil
 	}
 	if !validCursor {

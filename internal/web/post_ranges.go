@@ -33,12 +33,12 @@ func timelineRanges(db *database.DB, id, before string) []postRange {
 	}
 }
 
-func bookmarkRanges(before string) ([]postRange, error) {
+func markRanges(list markedList, before string) ([]postRange, error) {
 	order := "b.created_at DESC,b.post_id DESC"
 	if before == "" {
 		return []postRange{{order: order}}, nil
 	}
-	at, id, err := parseBookmarkCursor(before)
+	at, id, err := parseMarkCursor(list, before)
 	if err != nil {
 		return nil, err
 	}

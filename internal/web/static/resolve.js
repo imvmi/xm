@@ -1,10 +1,16 @@
 'use strict';
-let mediaResolverController=null,mediaResolverGeneration=0;
+let mediaResolverController=null,mediaResolverGeneration=0,resolvedLink='',excerptSaving=false;
 function resetMediaResolver(){
   mediaResolverGeneration++;mediaResolverController?.abort();mediaResolverController=null;
   $('resolve-form').reset();$('resolve-url').readOnly=false;$('resolve-submit').disabled=false;$('resolve-submit').textContent='获取媒体';$('resolve-cancel').hidden=true;
   $('resolve-status').hidden=true;$('resolve-error').hidden=true;$('resolve-result').hidden=true;$('resolve-empty').hidden=false;
   releaseResolvedMedia();$('resolve-posts').replaceChildren();$('resolve-form').setAttribute('aria-busy','false');
+  resetExcerptButton();
+}
+function resetExcerptButton(){
+  resolvedLink='';const button=$('resolve-excerpt');delete button.dataset.postId;
+  if(!excerptSaving){button.disabled=false;button.textContent='加入摘录';}
+  $('resolve-excerpt-status').hidden=true;$('resolve-excerpt-status').replaceChildren();
 }
 function releaseResolvedMedia(){
   for(const video of $('resolve-posts').querySelectorAll('video')){video.pause();video.removeAttribute('src');video.load();}
@@ -53,13 +59,13 @@ $('resolve-form').addEventListener('submit',async event=>{
   event.preventDefault();if(mediaResolverController)return;
   const url=$('resolve-url').value.trim();if(!url)return;
   const controller=new AbortController(),generation=++mediaResolverGeneration;mediaResolverController=controller;
-  releaseResolvedMedia();$('resolve-posts').replaceChildren();$('resolve-result').hidden=true;$('resolve-empty').hidden=true;$('resolve-error').hidden=true;
+  releaseResolvedMedia();$('resolve-posts').replaceChildren();resetExcerptButton();$('resolve-result').hidden=true;$('resolve-empty').hidden=true;$('resolve-error').hidden=true;
   $('resolve-url').readOnly=true;$('resolve-submit').disabled=true;$('resolve-submit').textContent='正在解析…';$('resolve-cancel').hidden=false;$('resolve-form').setAttribute('aria-busy','true');
   $('resolve-status').hidden=false;$('resolve-status').textContent='正在读取推文和媒体信息，通常需要几秒到一分钟…';
   try{
     const result=await api('/resolve','POST',{url},{signal:controller.signal,timeoutMS:85000});
     if(generation!==mediaResolverGeneration||!state.authenticated||state.view!=='resolve')return;
-    renderResolvedPost(result);
+    renderResolvedPost(result);resolvedLink=url;
   }catch(err){
     if(generation!==mediaResolverGeneration||!state.authenticated||state.view!=='resolve')return;
     $('resolve-status').hidden=true;
@@ -71,6 +77,26 @@ $('resolve-form').addEventListener('submit',async event=>{
   }
 });
 $('resolve-cancel').addEventListener('click',()=>mediaResolverController?.abort());
+$('resolve-excerpt').addEventListener('click',async()=>{
+  const button=$('resolve-excerpt'),status=$('resolve-excerpt-status');
+  if(button.dataset.postId){location.hash='#post/'+encodeURIComponent(button.dataset.postId);return;}
+  const url=resolvedLink;if(!url||excerptSaving)return;
+  excerptSaving=true;button.disabled=true;button.textContent='正在加入摘录…';
+  status.textContent='正在保存推文并下载媒体，视频较大时可能需要几分钟…';status.hidden=false;
+  try{
+    const result=await api('/excerpts','POST',{url},{timeoutMS:400000});
+    if(url!==resolvedLink)return;
+    button.dataset.postId=result.id;button.textContent='已摘录 · 查看';
+    const media=result.media_downloaded?`，已下载 ${result.media_downloaded} 个媒体`:'';
+    status.textContent=(result.message||'已加入摘录'+media)+'。';
+    const link=document.createElement('a');link.href='#home';link.textContent='查看全部摘录';
+    link.addEventListener('click',()=>{state.homeTimelineTab='excerpts';});status.append(link);
+    toast(result.message||'已加入摘录',!!result.message);
+  }catch(err){
+    if(url!==resolvedLink)return;
+    button.textContent='加入摘录';status.textContent=err.message;toast(err.message,true);
+  }finally{excerptSaving=false;button.disabled=false;}
+});
 $('resolve-copy-all').addEventListener('click',()=>{
   const values=[...$('resolve-posts').querySelectorAll('[data-resolve-url]')].map(field=>field.value).filter(Boolean);
   if(values.length)void copyResolvedURLs([...new Set(values)].join('\n'));

@@ -141,9 +141,19 @@ func resolvedPost(p Post) ResolvedPost {
 // ParseResolvedPost selects the exact requested post, never adjacent replies or
 // recommendations returned in the same TweetDetail response.
 func ParseResolvedPost(data []byte, id string) (ResolvedPost, error) {
+	p, err := ParseDetailPost(data, id)
+	if err != nil {
+		return ResolvedPost{}, err
+	}
+	return resolvedPost(p), nil
+}
+
+// ParseDetailPost returns the requested post in the same archive form as a
+// timeline page, including raw JSON, media assets and nested quotes.
+func ParseDetailPost(data []byte, id string) (Post, error) {
 	var root object
 	if len(data) > 20<<20 || json.Unmarshal(data, &root) != nil {
-		return ResolvedPost{}, errors.New("推文响应无法解析，请稍后重试")
+		return Post{}, errors.New("推文响应无法解析，请稍后重试")
 	}
 	var found any
 	var walk func(any)
@@ -170,13 +180,13 @@ func ParseResolvedPost(data []byte, id string) (ResolvedPost, error) {
 	if found != nil {
 		p, err := parsePost(found)
 		if err != nil {
-			return ResolvedPost{}, errors.New("推文数据不完整，无法解析媒体")
+			return Post{}, errors.New("推文数据不完整，无法解析媒体")
 		}
-		return resolvedPost(p), nil
+		return p, nil
 	}
 	if len(array(root["errors"])) > 0 {
 		_, err := ParsePage(data, "TweetDetail")
-		return ResolvedPost{}, err
+		return Post{}, err
 	}
-	return ResolvedPost{}, fail("access", "未找到这条推文，可能已删除、无权访问，或 X 响应结构已变化")
+	return Post{}, fail("access", "未找到这条推文，可能已删除、无权访问，或 X 响应结构已变化")
 }

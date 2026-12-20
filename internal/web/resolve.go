@@ -44,22 +44,27 @@ func (a *App) resolveMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	result, err := resolve(ctx, a.Config(), cookies, link)
 	if err != nil {
-		if r.Context().Err() != nil {
-			return
-		}
-		code, message := http.StatusBadGateway, err.Error()
-		switch {
-		case errors.Is(err, context.DeadlineExceeded):
-			code, message = 504, "解析超时，请检查服务器网络或稍后重试"
-		case archive.FailureKind(err) == "auth":
-			code = 409 // X login failure must not log out the XM admin session.
-		case archive.FailureKind(err) == "rate":
-			code = 429
-		case archive.FailureKind(err) == "access":
-			code = 404
-		}
-		problem(w, code, message)
+		resolveProblem(w, r, err)
 		return
 	}
 	respond(w, 200, result)
+}
+
+// resolveProblem maps a single-post browser read failure to an HTTP answer.
+func resolveProblem(w http.ResponseWriter, r *http.Request, err error) {
+	if r.Context().Err() != nil {
+		return
+	}
+	code, message := http.StatusBadGateway, err.Error()
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		code, message = 504, "解析超时，请检查服务器网络或稍后重试"
+	case archive.FailureKind(err) == "auth":
+		code = 409 // X login failure must not log out the XM admin session.
+	case archive.FailureKind(err) == "rate":
+		code = 429
+	case archive.FailureKind(err) == "access":
+		code = 404
+	}
+	problem(w, code, message)
 }

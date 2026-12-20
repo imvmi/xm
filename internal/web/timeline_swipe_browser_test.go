@@ -115,7 +115,11 @@ func TestTimelineSwipeBrowser(t *testing.T) {
 	assertTab("following", 0)
 	swipe(320, 70, false)
 	assertTab("bookmarks", 1)
+	swipe(320, 70, false)
+	assertTab("excerpts", 0)
 	swipe(320, 70, false) // Last tab resists; it never wraps.
+	assertTab("excerpts", 0)
+	swipe(70, 320, false)
 	assertTab("bookmarks", 1)
 	swipe(70, 320, false)
 	assertTab("following", 0)
