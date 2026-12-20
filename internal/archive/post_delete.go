@@ -19,28 +19,93 @@ var ErrPostNotFound = errors.New("推文尚未归档")
 // again. Quoted posts are separate rows and are not affected. Calling it for a
 // post that is already hidden keeps the original hidden time.
 func (s *Store) HidePost(ctx context.Context, id string) (hiddenAt int64, err error) {
+	if _, err = s.HidePostTree(ctx, id, false); err != nil {
+		return 0, err
+	}
+	err = s.DB.QueryRowContext(ctx, "SELECT hidden_at FROM posts WHERE id=?", id).Scan(&hiddenAt)
+	return hiddenAt, err
+}
+
+// HidePostTree hides a post and, with replies set, every archived reply below
+// it at any depth (all authors). It returns the IDs it covered, including
+// posts that were already hidden, so their remaining media can be purged.
+func (s *Store) HidePostTree(ctx context.Context, id string, replies bool) ([]string, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, err
+		return nil, err
 	}
 	defer tx.Rollback()
-	if err = tx.QueryRowContext(ctx, "SELECT hidden_at FROM posts WHERE id=?", id).Scan(&hiddenAt); errors.Is(err, sql.ErrNoRows) {
-		return 0, ErrPostNotFound
+	var exists int
+	if err = tx.QueryRowContext(ctx, "SELECT 1 FROM posts WHERE id=?", id).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrPostNotFound
 	} else if err != nil {
-		return 0, err
+		return nil, err
 	}
-	if hiddenAt == 0 {
-		hiddenAt = time.Now().UnixMicro()
-		if _, err = tx.ExecContext(ctx, "UPDATE posts SET hidden_at=? WHERE id=? AND hidden_at=0", hiddenAt, id); err != nil {
-			return 0, err
+	ids := []string{id}
+	if replies {
+		// UNION deduplicates and terminates even if reply links form a cycle.
+		rows, err := tx.QueryContext(ctx, `WITH RECURSIVE reply_tree(id) AS (
+ SELECT id FROM posts WHERE id=?
+ UNION SELECT child.id FROM posts child JOIN reply_tree parent ON child.reply_to=parent.id
+) SELECT id FROM reply_tree WHERE id<>?`, id, id)
+		if err != nil {
+			return nil, err
+		}
+		for rows.Next() {
+			var child string
+			if err = rows.Scan(&child); err != nil {
+				rows.Close()
+				return nil, err
+			}
+			ids = append(ids, child)
+		}
+		err = rows.Err()
+		rows.Close()
+		if err != nil {
+			return nil, err
 		}
 	}
-	// Changing status and updated_at also invalidates queued download snapshots,
-	// so an in-flight download cannot later mark this media as done.
-	if _, err = tx.ExecContext(ctx, "UPDATE media SET status='deleted',next_attempt=0,last_error='',updated_at=? WHERE post_id=? AND status<>'deleted'", now(), id); err != nil {
-		return 0, err
+	at, stamp := time.Now().UnixMicro(), now()
+	for _, postID := range ids {
+		if _, err = tx.ExecContext(ctx, "UPDATE posts SET hidden_at=? WHERE id=? AND hidden_at=0", at, postID); err != nil {
+			return nil, err
+		}
+		// Changing status and updated_at also invalidates queued download
+		// snapshots, so an in-flight download cannot later mark it as done.
+		if _, err = tx.ExecContext(ctx, "UPDATE media SET status='deleted',next_attempt=0,last_error='',updated_at=? WHERE post_id=? AND status<>'deleted'", stamp, postID); err != nil {
+			return nil, err
+		}
 	}
-	return hiddenAt, tx.Commit()
+	return ids, tx.Commit()
+}
+
+// PendingMediaDeletionPosts lists hidden posts that still own stored files,
+// for example after a remote storage was unreachable during deletion.
+func (s *Store) PendingMediaDeletionPosts(ctx context.Context, limit int) ([]string, error) {
+	rows, err := s.DB.QueryContext(ctx, `SELECT DISTINCT post_id FROM media WHERE status='deleted' AND (local_path<>'' OR object_key<>'')
+ UNION SELECT DISTINCT c.post_id FROM media_local_copies c JOIN media m ON m.post_id=c.post_id AND m.media_id=c.media_id WHERE m.status='deleted'
+ ORDER BY post_id LIMIT ?`, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ids := []string{}
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// PendingMediaDeletions counts stored files of deleted media not yet removed.
+func (s *Store) PendingMediaDeletions(ctx context.Context) (int, error) {
+	var n int
+	err := s.DB.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM media WHERE status='deleted' AND (local_path<>'' OR object_key<>''))
+ + (SELECT COUNT(*) FROM media_local_copies c JOIN media m ON m.post_id=c.post_id AND m.media_id=c.media_id WHERE m.status='deleted')`).Scan(&n)
+	return n, err
 }
 
 // DeletedMediaFile identifies a stored file that still belongs to a deleted

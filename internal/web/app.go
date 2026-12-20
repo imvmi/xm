@@ -173,8 +173,11 @@ func (a *App) recoverWorkers() error {
 func (a *App) runWorkers(ctx context.Context) error {
 	done := make(chan struct{})
 	go func() { defer close(done); a.notifier.Run(ctx) }()
+	retryDone := make(chan struct{})
+	go func() { defer close(retryDone); a.runMediaDeletionRetry(ctx) }()
 	a.scheduler.Run(ctx)
 	<-done
+	<-retryDone
 	return nil
 }
 
@@ -237,6 +240,8 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("PUT /api/posts/{id}/excerpt", a.setExcerpt)
 	mux.HandleFunc("POST /api/excerpts", a.addExcerpt)
 	mux.HandleFunc("DELETE /api/posts/{id}", a.deletePost)
+	mux.HandleFunc("GET /api/media/deletions", a.mediaDeletions)
+	mux.HandleFunc("POST /api/media/deletions/retry", a.retryMediaDeletionsNow)
 	mux.HandleFunc("GET /api/credentials", a.listAPICredentials)
 	mux.HandleFunc("POST /api/credentials", a.saveAPICredential)
 	mux.HandleFunc("PATCH /api/credentials/{id}", a.saveAPICredential)
