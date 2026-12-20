@@ -247,7 +247,7 @@ func (s *Store) SaveCollectionPage(target string, runID int64, page Page) error 
 		}
 		if !unchanged {
 			for _, a := range p.Assets {
-				result, updateErr := tx.Exec(`UPDATE media SET local_path=CASE WHEN status<>'done' AND source_url<>? THEN '' ELSE local_path END,bytes=CASE WHEN status<>'done' AND source_url<>? THEN 0 ELSE bytes END,sha256=CASE WHEN status<>'done' AND source_url<>? THEN '' ELSE sha256 END,updated_at=CASE WHEN source_url<>? OR kind<>? THEN ? ELSE updated_at END,kind=?,status=CASE WHEN status<>'ignored' AND source_url<>? THEN 'pending' ELSE status END,attempts=CASE WHEN status<>'ignored' AND source_url<>? THEN 0 ELSE attempts END,next_attempt=CASE WHEN status<>'ignored' AND source_url<>? THEN 0 ELSE next_attempt END,last_error=CASE WHEN status<>'ignored' AND source_url<>? THEN '' ELSE last_error END,source_url=? WHERE post_id=? AND media_id=?`, a.URL, a.URL, a.URL, a.URL, a.Kind, t, a.Kind, a.URL, a.URL, a.URL, a.URL, a.URL, p.ID, a.ID)
+				result, updateErr := tx.Exec(`UPDATE media SET local_path=CASE WHEN status NOT IN ('done','deleted') AND source_url<>? THEN '' ELSE local_path END,bytes=CASE WHEN status NOT IN ('done','deleted') AND source_url<>? THEN 0 ELSE bytes END,sha256=CASE WHEN status NOT IN ('done','deleted') AND source_url<>? THEN '' ELSE sha256 END,updated_at=CASE WHEN source_url<>? OR kind<>? THEN ? ELSE updated_at END,kind=?,status=CASE WHEN status NOT IN ('ignored','deleted') AND source_url<>? THEN 'pending' ELSE status END,attempts=CASE WHEN status NOT IN ('ignored','deleted') AND source_url<>? THEN 0 ELSE attempts END,next_attempt=CASE WHEN status NOT IN ('ignored','deleted') AND source_url<>? THEN 0 ELSE next_attempt END,last_error=CASE WHEN status NOT IN ('ignored','deleted') AND source_url<>? THEN '' ELSE last_error END,source_url=? WHERE post_id=? AND media_id=?`, a.URL, a.URL, a.URL, a.URL, a.Kind, t, a.Kind, a.URL, a.URL, a.URL, a.URL, a.URL, p.ID, a.ID)
 				if updateErr != nil {
 					return updateErr
 				}
@@ -341,7 +341,7 @@ const targetMediaFilter = ` AND post_id IN (WITH RECURSIVE wanted(id) AS (
 // OutstandingMedia includes deferred retries and permanent failures, including
 // quoted media, but excludes media explicitly ignored by the administrator. An empty runnable download queue does not imply a full archive.
 func (s *Store) OutstandingMedia(target string) (int, error) {
-	query := "SELECT COUNT(*) FROM media WHERE status NOT IN ('done','ignored')"
+	query := "SELECT COUNT(*) FROM media WHERE status NOT IN ('done','ignored','deleted')"
 	var args []any
 	if target != "" {
 		query += targetMediaFilter
@@ -360,7 +360,7 @@ type MediaIssue struct {
 // OutstandingMediaExample uses the same account and quote scope as the count.
 // Prefer failures that require intervention over media still awaiting download.
 func (s *Store) OutstandingMediaExample(target string) (*MediaIssue, error) {
-	query := "SELECT post_id,kind,status,last_error,next_attempt FROM media WHERE status NOT IN ('done','ignored')"
+	query := "SELECT post_id,kind,status,last_error,next_attempt FROM media WHERE status NOT IN ('done','ignored','deleted')"
 	var args []any
 	if target != "" {
 		query += targetMediaFilter
@@ -377,12 +377,12 @@ func (s *Store) OutstandingMediaExample(target string) (*MediaIssue, error) {
 
 // TargetMediaCounts includes quoted assets and deferred or permanently failed media.
 func (s *Store) TargetMediaCounts(target string) (done, total int, err error) {
-	err = s.DB.QueryRow("SELECT COALESCE(SUM(CASE WHEN status='done' THEN 1 ELSE 0 END),0),COUNT(*) FROM media WHERE 1=1"+targetMediaFilter, target).Scan(&done, &total)
+	err = s.DB.QueryRow("SELECT COALESCE(SUM(CASE WHEN status='done' THEN 1 ELSE 0 END),0),COUNT(*) FROM media WHERE status<>'deleted'"+targetMediaFilter, target).Scan(&done, &total)
 	return
 }
 
 func (s *Store) MediaJobs(target string, includeDone bool) ([]MediaJob, error) {
-	query := `SELECT post_id,media_id,kind,source_url,local_path,status,bytes,sha256,storage_id,object_key,posts.author_id,posts.username,attempts,next_attempt,media.updated_at FROM media JOIN posts ON posts.id=media.post_id WHERE status<>'ignored'`
+	query := `SELECT post_id,media_id,kind,source_url,local_path,status,bytes,sha256,storage_id,object_key,posts.author_id,posts.username,attempts,next_attempt,media.updated_at FROM media JOIN posts ON posts.id=media.post_id WHERE status NOT IN ('ignored','deleted')`
 	var args []any
 	if !includeDone {
 		query += " AND (status='pending' OR (status='failed' AND next_attempt<=?))"
@@ -415,7 +415,7 @@ var ErrMediaChanged = errors.New("媒体状态或链接已更新，忽略旧下�
 // changing retry timing. A pending row is not exposed as a finished archive.
 func (s *Store) StageMedia(j *MediaJob, path string, size int64, hash string) error {
 	stamp := now()
-	result, err := s.DB.Exec(`UPDATE media SET local_path=?,bytes=?,sha256=?,status='pending',updated_at=? WHERE post_id=? AND media_id=? AND source_url=? AND status=? AND attempts=? AND next_attempt=? AND updated_at=? AND status<>'ignored'`, path, size, hash, stamp, j.PostID, j.ID, j.URL, j.Status, j.Attempts, j.NextAttempt, j.UpdatedAt)
+	result, err := s.DB.Exec(`UPDATE media SET local_path=?,bytes=?,sha256=?,status='pending',updated_at=? WHERE post_id=? AND media_id=? AND source_url=? AND status=? AND attempts=? AND next_attempt=? AND updated_at=? AND status NOT IN ('ignored','deleted')`, path, size, hash, stamp, j.PostID, j.ID, j.URL, j.Status, j.Attempts, j.NextAttempt, j.UpdatedAt)
 	if err != nil {
 		return err
 	}
@@ -460,7 +460,7 @@ func (s *Store) MediaResult(j MediaJob, path string, size int64, hash string, do
 			nextAttempt = time.Now().Add(min(delay, maximum)).Unix()
 		}
 	}
-	query := `UPDATE media SET status=?,local_path=?,bytes=?,sha256=?,storage_id=?,object_key=?,attempts=attempts+1,next_attempt=?,last_error=?,updated_at=? WHERE post_id=? AND media_id=? AND status<>'ignored'`
+	query := `UPDATE media SET status=?,local_path=?,bytes=?,sha256=?,storage_id=?,object_key=?,attempts=attempts+1,next_attempt=?,last_error=?,updated_at=? WHERE post_id=? AND media_id=? AND status NOT IN ('ignored','deleted')`
 	args := []any{status, path, size, hash, j.StorageID, j.ObjectKey, nextAttempt, message, now(), j.PostID, j.ID}
 	// Queue snapshots carry a revision timestamp. Compare all scheduling fields as
 	// well, so explicit retry/ignore operations cannot be undone by an old request.

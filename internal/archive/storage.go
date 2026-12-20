@@ -328,8 +328,11 @@ func (b *Remote) Delete(ctx context.Context, key string) error {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == 404 {
+		return fmt.Errorf("WebDAV 文件不存在: %w", os.ErrNotExist)
+	}
 	if resp.StatusCode != 200 && resp.StatusCode != 204 {
-		return fmt.Errorf("WebDAV 删除测试文件返回 HTTP %d", resp.StatusCode)
+		return fmt.Errorf("WebDAV 删除文件返回 HTTP %d", resp.StatusCode)
 	}
 	return nil
 }

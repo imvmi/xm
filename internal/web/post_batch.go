@@ -54,7 +54,7 @@ func attachPosts(ctx context.Context, db *database.DB, items []PostView) error {
 	}
 	for start := 0; start < len(ids); start += 500 {
 		args, marks := postBatchArgs(ids[start:min(start+500, len(ids))])
-		rows, err := db.QueryContext(ctx, "SELECT post_id,media_id,kind,status,last_error,bytes,sha256 FROM media WHERE post_id IN ("+marks+") ORDER BY post_id,media_id", args...)
+		rows, err := db.QueryContext(ctx, "SELECT post_id,media_id,kind,status,last_error,bytes,sha256 FROM media WHERE post_id IN ("+marks+") AND status<>'deleted' ORDER BY post_id,media_id", args...)
 		if err != nil {
 			return err
 		}
@@ -83,7 +83,10 @@ func attachPosts(ctx context.Context, db *database.DB, items []PostView) error {
 		defer delete(seen, id)
 		if p.QuoteID != "" {
 			p.QuoteUnavailable = true
-			if _, exists := posts[p.QuoteID]; exists && depth < archive.MaxQuoteDepth && !seen[p.QuoteID] {
+			if q, exists := posts[p.QuoteID]; exists && q.HiddenAt > 0 {
+				// Keep the quoting post; only its deleted quote becomes a placeholder.
+				p.QuoteUnavailable, p.QuoteDeleted = false, true
+			} else if exists && depth < archive.MaxQuoteDepth && !seen[p.QuoteID] {
 				q := attach(p.QuoteID, depth+1, seen)
 				p.Quote, p.QuoteUnavailable = &q, false
 			}

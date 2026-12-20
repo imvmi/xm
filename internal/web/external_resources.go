@@ -509,7 +509,7 @@ func (a *App) externalPost(w http.ResponseWriter, r *http.Request, c apiCredenti
 		return
 	}
 	p, err := scanPost(a.store.DB.QueryRowContext(r.Context(), "SELECT "+postColumns+" FROM posts p WHERE p.id=?", id))
-	if err != nil {
+	if err != nil || p.HiddenAt > 0 {
 		problem(w, 404, "推文不存在")
 		return
 	}

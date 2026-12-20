@@ -232,6 +232,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /api/logout", a.auth.logout)
 	mux.HandleFunc("GET /api/overview", readTimeout(postReadTimeout, a.overview))
 	mux.HandleFunc("PUT /api/posts/{id}/bookmark", a.setBookmark)
+	mux.HandleFunc("DELETE /api/posts/{id}", a.deletePost)
 	mux.HandleFunc("GET /api/credentials", a.listAPICredentials)
 	mux.HandleFunc("POST /api/credentials", a.saveAPICredential)
 	mux.HandleFunc("PATCH /api/credentials/{id}", a.saveAPICredential)

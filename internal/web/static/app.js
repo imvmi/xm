@@ -286,6 +286,27 @@ function bookmarkButton(p){
  const label=p.bookmarked?'取消收藏':'收藏推文';
  return `<button type="button" class="bookmark-button${p.bookmarked?' bookmarked':''}" data-bookmark-id="${escape(p.id)}" aria-pressed="${!!p.bookmarked}" aria-label="${label}" title="${label}"${bookmarkPending.has(p.id)?' disabled':''}>${icon('bookmark')}</button>`;
 }
+function deletePostButton(p){
+ return `<button type="button" class="post-delete-button" data-delete-post="${escape(p.id)}" aria-label="删除推文" title="删除推文">${icon('trash')}</button>`;
+}
+let postDeleteID='',postDeleting=false;
+function confirmDeletePost(button){
+ if(postDeleting)return;
+ postDeleteID=button.dataset.deletePost;$('post-delete-confirm').disabled=false;$('post-delete-confirm').textContent='确认删除';
+ $('post-delete-dialog').showModal();
+}
+async function deletePost(){
+ const id=postDeleteID;if(!id||postDeleting)return;
+ postDeleting=true;const button=$('post-delete-confirm');button.disabled=true;button.textContent='正在删除…';
+ try{
+  const result=await api('/posts/'+encodeURIComponent(id),'DELETE');
+  $('post-delete-dialog').close();
+  document.querySelectorAll(`#posts article[data-post-id="${CSS.escape(id)}"]`).forEach(el=>el.remove());
+  toast(result.message||'推文已删除',result.media_failed>0);
+  if(state.focusPost===id&&typeof leavePostDetail==='function')leavePostDetail();
+ }catch(err){toast(err.message,true);button.disabled=false;button.textContent='确认删除';}
+ finally{postDeleting=false;}
+}
 function reconcileBookmarks(items,revision){
  for(const p of items){const newer=bookmarkOverrides.get(p.id);if(newer&&newer.revision>revision){p.bookmarked=newer.bookmarked;p.bookmarked_at=newer.bookmarked_at;}if(p.quote)reconcileBookmarks([p.quote],revision);}
 }
@@ -319,6 +340,7 @@ function replyHTML(p){
 }
 function quoteHTML(p,depth=0){
  if(!p.quote_id)return '';
+ if(p.quote_deleted)return `<div class="quote-unavailable quote-deleted">${icon('trash')}<span>该推文已删除</span></div>`;
  if(!p.quote)return `<div class="quote-unavailable">${icon('lock')}<span>引用内容暂不可用或尚未归档</span><a href="https://x.com/i/status/${encodeURIComponent(p.quote_id)}" target="_blank" rel="noopener noreferrer">查看原文 ↗</a></div>`;
  const limit=state.settings?.quote_display_depth??4;
  if(depth>=limit)return `<div class="quote-unavailable quote-collapsed"><span>引用推文已折叠</span><button type="button" class="text-button" data-open-post="${escape(p.quote_id)}">查看引用 →</button></div>`;
@@ -337,7 +359,7 @@ function postHTML(p,options={}){
  const action=p.has_replies&&!thread?`<div class="reply-preview-actions"><button type="button" class="text-button" data-open-post="${escape(p.id)}">查看回复 <span aria-hidden="true">→</span></button></div>`:'';
  const relation=role==='reply'&&p.reply_to?`<div class="thread-reply-target">回复 <button type="button" class="text-button" data-thread-parent="${escape(p.reply_to)}" aria-label="定位被回复的推文">${p.reply_preview?.username?'@'+escape(p.reply_preview.username):'这条推文'}</button></div>`:'';
  const open=role==='current'?'':` data-open-post="${escape(p.id)}" tabindex="0" aria-label="查看 @${escape(p.username)} 的推文详情"`;
- return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}<div class="post-body">${avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(p.username)} 的这条推文">@${escape(p.username)}</a><span class="timeline-date"> · ${escape(date(p.created_at))}</span></span></div>${p.repost_id?'<span class="badge neutral">转推</span>':''}${bookmarkButton(p)}</div>${relation}<div class="post-main"><div class="post-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(p)}${pollHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
+ return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}<div class="post-body">${avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(p.username)} 的这条推文">@${escape(p.username)}</a><span class="timeline-date"> · ${escape(date(p.created_at))}</span></span></div>${p.repost_id?'<span class="badge neutral">转推</span>':''}${bookmarkButton(p)}${role==='current'?deletePostButton(p):''}</div>${relation}<div class="post-main"><div class="post-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(p)}${pollHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
 }
 let timelinePrefetchTarget=null;
 const timelineObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>{
@@ -465,6 +487,7 @@ $('posts').addEventListener('keydown',event=>{
 $('load-more').addEventListener('click',()=>loadMorePosts());
 $('posts').addEventListener('click',event=>{
   const bookmark=event.target.closest('[data-bookmark-id]');if(bookmark){event.preventDefault();toggleBookmark(bookmark);return;}
+  const remove=event.target.closest('[data-delete-post]');if(remove){event.preventDefault();confirmDeletePost(remove);return;}
   const image=event.target.closest('[data-image]');if(image){
    const items=[...$('posts').querySelectorAll('[data-image]')];
    openGallery(items.map(item=>item.dataset.image),Math.max(0,items.indexOf(image)),true);
@@ -654,6 +677,7 @@ async function openMonitor(m=null) {
 }
 document.querySelectorAll('[data-action="add"]').forEach(b=>b.addEventListener('click',()=>action(b,()=>openMonitor())));
 document.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click',()=>$(b.dataset.close).close()));
+$('post-delete-confirm').addEventListener('click',()=>void deletePost());
 let monitorSaving=false;
 $('monitor-form').addEventListener('submit',async event=>{
   event.preventDefault();if(monitorSaving)return;
