@@ -5,7 +5,7 @@ const vm=require('node:vm');
 const path=require('node:path');
 const source=fs.readFileSync(path.join(__dirname,'../static/accounts.js'),'utf8');
 function fixture(ready=true){
- const controls={'archive-overview':{addEventListener(){}},'archive-overview-toggle':{},'user-search':{value:''},'monitor-filter':{value:'all'},'monitor-sort':{value:'username'}};
+ const controls={'archive-overview':{addEventListener(){}},'archive-overview-toggle':{},'user-search':{value:''},'monitor-filter':{value:'all'},'account-state-filter':{value:'all'},'timeline-filter':{value:'all'},'monitor-sort':{value:'username'}};
  const state={users:[
   {username:'alice',current_username:'alice_new',name:'Alice Name',monitored:true,posts:12,media:4,stats_pending:false},
   {username:'bob',name:'Bob',monitored:false,show_in_timeline:false,posts:5,media:2,stats_pending:false}
@@ -33,9 +33,11 @@ test('directory remains useful before runtime loads, without pretending collecti
 });
 test('filters distinguish paused monitors from archive-only accounts and allow old/new/name search',()=>{
  const f=fixture();
- for(const [filter,want] of [['enabled',['alice']],['paused',['newbie']],['archived',['bob']],['attention',['newbie']],['hidden',['bob']]]){
-  f.controls['monitor-filter'].value=filter;assert.deepEqual(f.names(),want);
+ for(const [control,filter,want] of [['monitor-filter','enabled',['alice']],['monitor-filter','paused',['newbie']],['monitor-filter','archived',['bob']],['account-state-filter','attention',['newbie']],['timeline-filter','hidden',['bob']]]){
+  f.controls[control].value=filter;assert.deepEqual(f.names(),want);f.controls[control].value='all';
  }
+ f.controls['monitor-filter'].value='paused';f.controls['timeline-filter'].value='hidden';assert.deepEqual(f.names(),[]);
+ f.controls['timeline-filter'].value='all';
  f.controls['monitor-filter'].value='all';
  for(const q of ['alice','alice_new','Alice Name']){
   f.controls['user-search'].value=q;assert.deepEqual(f.names(),['alice']);
@@ -108,7 +110,7 @@ test('attention reasons are visible on cards and actionable in the management di
 });
 test('authoritative null attention excludes intentional stops and cleared diagnostics',()=>{
  const f=fixture();Object.assign(f.state.monitors[1],{last_error:'任务已停止；已入库内容保留',last_status:'cancelled',attention:null});
- f.controls['monitor-filter'].value='attention';assert.deepEqual(f.names(),[]);
+ f.controls['account-state-filter'].value='attention';assert.deepEqual(f.names(),[]);
  assert.doesNotMatch(f.ctx.accountCard(f.rows()[2]),/需关注|account-attention/);
  const old={monitored:true,last_error:'任务已停止；已入库内容保留',last_status:'cancelled'};
  assert.equal(f.ctx.accountNeedsAttention(old),false);
@@ -118,7 +120,7 @@ test('account failures have distinct filters and reversible archive management',
  const f=fixture();
  for(const code of ['suspended','username_unavailable','protected','identity_conflict','identity_unresolved']){
   f.state.monitors[0].attention={code,label:'明确诊断',suggestion:'处理建议'};
-  f.controls['monitor-filter'].value=code;assert.deepEqual(f.names(),['alice']);
+  f.controls['account-state-filter'].value=code;assert.deepEqual(f.names(),['alice']);
   const u=f.rows()[0],card=f.ctx.accountCard(u),menu=f.ctx.accountManagementHTML(u);
   assert.match(card,/data-op="manage"/);
   assert.match(menu,/data-op="recheck"/);
@@ -128,5 +130,20 @@ test('account failures have distinct filters and reversible archive management',
   if(code==='identity_conflict'){assert.match(menu,/核对原账号的新用户名/);assert.match(f.ctx.accountManagementHTML({...u,user_id:'42'}),/https:\/\/x.com\/i\/user\/42/);}
   assert.doesNotMatch(f.ctx.accountManagementHTML({...u,running:true}),/data-op="recheck"|data-op="archive-only"/);
   assert.doesNotMatch(f.ctx.accountManagementHTML({...u,queued_job:{id:1}}),/data-op="recheck"/);
+ }
+});
+
+test('confirmed account states leave the attention list but keep their own filter',()=>{
+ const f=fixture();
+ for(const code of ['suspended','protected','identity_conflict']){
+  f.state.monitors[1].attention={code,label:'明确诊断',suggestion:'处理建议',confirmed:true};
+  f.controls['account-state-filter'].value='attention';assert.deepEqual(f.names(),[]);
+  f.controls['account-state-filter'].value=code;assert.deepEqual(f.names(),['newbie']);
+  const card=f.ctx.accountCard(f.rows()[2]);
+  assert.doesNotMatch(card,/需关注/);assert.match(card,/上次采集：明确诊断/);
+ }
+ for(const code of ['username_unavailable','identity_unresolved','collection_failed']){
+  f.state.monitors[1].attention={code,label:'待确认',suggestion:'处理建议'};
+  f.controls['account-state-filter'].value='attention';assert.deepEqual(f.names(),['newbie']);
  }
 });

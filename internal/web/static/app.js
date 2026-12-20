@@ -506,7 +506,7 @@ for(const header of document.querySelectorAll('[data-timeline-top]')){
 }
 
 
-function monitorStatus(m) { if(m.running)return ['采集中','running'];if(m.requested||m.queued_job)return ['已排队','warn'];if(!m.enabled)return ['已暂停','neutral'];if(state.overview?.cookie_blocked)return ['需更新 Cookie','warn'];if(!state.overview?.cookie_ready)return ['等待 Cookie','warn'];if(Number(state.overview?.cooldown_until)>state.overview?.server_time)return ['限流冷却','warn'];if(state.overview?.paused)return ['全局已暂停','neutral'];if(m.last_status==='budget_wait')return ['等待下次采集','neutral'];if(m.last_status==='incomplete')return ['任务未完成','warn'];if(Object.hasOwn(m,'attention')?m.attention:m.last_error)return ['需关注','error'];return ['监控中','']; }
+function monitorStatus(m) { if(m.running)return ['采集中','running'];if(m.requested||m.queued_job)return ['已排队','warn'];if(!m.enabled)return ['已暂停','neutral'];if(state.overview?.cookie_blocked)return ['需更新 Cookie','warn'];if(!state.overview?.cookie_ready)return ['等待 Cookie','warn'];if(Number(state.overview?.cooldown_until)>state.overview?.server_time)return ['限流冷却','warn'];if(state.overview?.paused)return ['全局已暂停','neutral'];if(m.last_status==='budget_wait')return ['等待下次采集','neutral'];if(m.last_status==='incomplete')return ['任务未完成','warn'];if(m.attention&&(m.attention.confirmed||['suspended','protected','identity_conflict'].includes(m.attention.code)))return [{suspended:'账号被冻结',protected:'受保护无权限',identity_conflict:'用户名指向其他账号'}[m.attention.code],'warn'];if(Object.hasOwn(m,'attention')?m.attention:m.last_error)return ['需关注','error'];return ['监控中','']; }
 function checkpointHTML(m) {
   if(!m.catchup)return '';
   const checkpoint=m.checkpoint;
@@ -554,6 +554,8 @@ async function refreshMonitors() {
 }
 function visibleInTimeline(m){return m.show_in_timeline!==false;}
 $('monitor-filter').addEventListener('change',renderUsers);
+$('account-state-filter').addEventListener('change',renderUsers);
+$('timeline-filter').addEventListener('change',renderUsers);
 $('monitor-sort').addEventListener('change',renderUsers);
 // Drafts stay in the current page only; credentials are never written to browser storage.
 const settingsBaselines=new Map();

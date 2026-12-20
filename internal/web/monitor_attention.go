@@ -13,7 +13,13 @@ type MonitorAttention struct {
 	Code       string `json:"code"`
 	Label      string `json:"label"`
 	Suggestion string `json:"suggestion"`
+	// Confirmed marks a definite account state (frozen, protected without access,
+	// username taken by another account). Such accounts keep their own filter and
+	// diagnosis but leave the generic "需关注" list: there is nothing to triage.
+	Confirmed bool `json:"confirmed,omitempty"`
 }
+
+var confirmedAttentionCodes = map[string]bool{"suspended": true, "protected": true, "identity_conflict": true}
 
 func monitorAttention(m Monitor) *MonitorAttention {
 	msg := strings.TrimPrefix(m.LastError, "未能更新账号身份：")
@@ -57,5 +63,5 @@ func monitorAttention(m Monitor) *MonitorAttention {
 	case m.LastStatus == "incomplete":
 		code, label, suggestion = "incomplete", "本轮采集尚未完成", "已保存的内容与断点会保留；自动采集开启时，后续批次会继续。"
 	}
-	return &MonitorAttention{Code: code, Label: label, Suggestion: suggestion}
+	return &MonitorAttention{Code: code, Label: label, Suggestion: suggestion, Confirmed: confirmedAttentionCodes[code]}
 }
