@@ -287,24 +287,29 @@ function bookmarkButton(p){
  return `<button type="button" class="bookmark-button${p.bookmarked?' bookmarked':''}" data-bookmark-id="${escape(p.id)}" aria-pressed="${!!p.bookmarked}" aria-label="${label}" title="${label}"${bookmarkPending.has(p.id)?' disabled':''}>${icon('bookmark')}</button>`;
 }
 function excerptBadge(p){return p.excerpted?'<span class="badge neutral excerpt-badge" title="手动摘录的推文">摘录</span>':'';}
-function excerptButton(p){
- const label=p.excerpted?'取消摘录':'加入摘录';
- return `<button type="button" class="button secondary post-excerpt-button" data-excerpt-id="${escape(p.id)}" aria-pressed="${!!p.excerpted}" title="${p.excerpted?'从摘录中移除，推文和媒体仍保留':'加入首页「摘录」列表'}">${label}</button>`;
+const excerptPending=new Set();
+// Removes a card from the loaded list and keeps counts and paging consistent.
+function removeTimelineCard(id){
+ const cards=$('posts').querySelectorAll(`article[data-post-id="${CSS.escape(id)}"]`);if(!cards.length)return;
+ cards.forEach(card=>card.remove());
+ if(state.focusPost)return;
+ state.postIDs.delete(id);if(state.total>=0)state.total=Math.max(0,state.total-1);state.offset=Math.max(0,state.offset-1);
+ updateTimelineEmpty();updateTimelineLoader();if(!state.postIDs.size&&state.hasMore)loadMorePosts();
 }
-async function toggleExcerpt(button){
- if(button.disabled)return;
- const id=button.dataset.excerptId,wanted=button.getAttribute('aria-pressed')!=='true';
- button.disabled=true;
+async function toggleExcerpt(id,wanted){
+ if(excerptPending.has(id))return;
+ excerptPending.add(id);
  try{
   const result=await api('/posts/'+encodeURIComponent(id)+'/excerpt','PUT',{excerpted:wanted});
-  document.querySelectorAll(`[data-excerpt-id="${CSS.escape(id)}"]`).forEach(el=>{el.setAttribute('aria-pressed',String(result.excerpted));el.textContent=result.excerpted?'取消摘录':'加入摘录';});
+  document.querySelectorAll(`[data-post-menu="${CSS.escape(id)}"]`).forEach(el=>{el.dataset.excerpted=result.excerpted?'1':'';});
   document.querySelectorAll(`#posts article[data-post-id="${CSS.escape(id)}"] > .post-body .post-header`).forEach(header=>{header.querySelector('.excerpt-badge')?.remove();if(result.excerpted)header.querySelector('.timeline-author')?.insertAdjacentHTML('afterend',excerptBadge(result));});
+  if(state.timelineTab==='excerpts'&&!result.excerpted&&!state.focusPost)removeTimelineCard(id);
   toast(result.excerpted?'已加入摘录':'已取消摘录');
  }catch(err){toast(err.message,true);}
- finally{button.disabled=false;}
+ finally{excerptPending.delete(id);}
 }
 function postMenuButton(p){
- return `<span class="post-menu-wrap"><button type="button" class="post-menu-button" data-post-menu="${escape(p.id)}" aria-haspopup="menu" aria-expanded="false" aria-label="更多操作" title="更多操作">${icon('more')}</button></span>`;
+ return `<span class="post-menu-wrap"><button type="button" class="post-menu-button" data-post-menu="${escape(p.id)}" data-excerpted="${p.excerpted?'1':''}" aria-haspopup="menu" aria-expanded="false" aria-label="更多操作" title="更多操作">${icon('more')}</button></span>`;
 }
 let postDeleteID='',postDeleteReplies=false,postDeleting=false;
 let postMenuListening=false;
@@ -328,7 +333,7 @@ function togglePostMenu(button){
  listenPostMenu();
  const open=button.getAttribute('aria-expanded')==='true';closePostMenu();if(open)return;
  const id=escape(button.dataset.postMenu);
- button.insertAdjacentHTML('afterend',`<div class="post-menu" role="menu" aria-label="推文操作"><button type="button" role="menuitem" class="danger-item" data-delete-post="${id}">${icon('trash')}删除推文</button><button type="button" role="menuitem" class="danger-item" data-delete-post="${id}" data-delete-replies="1">${icon('trash')}删除推文及所有回复</button></div>`);
+ button.insertAdjacentHTML('afterend',`<div class="post-menu" role="menu" aria-label="推文操作">${button.dataset.excerpted?`<button type="button" role="menuitem" data-excerpt-id="${id}" data-excerpt-wanted="">${icon('bookmark')}取消摘录</button>`:`<button type="button" role="menuitem" data-excerpt-id="${id}" data-excerpt-wanted="1">${icon('plus')}加入摘录</button>`}<button type="button" role="menuitem" class="danger-item" data-delete-post="${id}">${icon('trash')}删除推文</button><button type="button" role="menuitem" class="danger-item" data-delete-post="${id}" data-delete-replies="1">${icon('trash')}删除推文及所有回复</button></div>`);
  button.setAttribute('aria-expanded','true');
  button.nextElementSibling.querySelector('[role="menuitem"]').focus();
 }
@@ -347,7 +352,7 @@ async function deletePost(){
  try{
   const result=await api('/posts/'+encodeURIComponent(id)+(postDeleteReplies?'?replies=1':''),'DELETE');
   $('post-delete-dialog').close();
-  document.querySelectorAll(`#posts article[data-post-id="${CSS.escape(id)}"]`).forEach(el=>el.remove());
+  removeTimelineCard(id);
   toast(result.message||'推文已删除',result.media_failed>0);
   if(state.focusPost===id&&typeof leavePostDetail==='function')leavePostDetail();
  }catch(err){toast(err.message,true);button.disabled=false;button.textContent=label;}
@@ -405,7 +410,7 @@ function postHTML(p,options={}){
  const action=p.has_replies&&!thread?`<div class="reply-preview-actions"><button type="button" class="text-button" data-open-post="${escape(p.id)}">查看回复 <span aria-hidden="true">→</span></button></div>`:'';
  const relation=role==='reply'&&p.reply_to?`<div class="thread-reply-target">回复 <button type="button" class="text-button" data-thread-parent="${escape(p.reply_to)}" aria-label="定位被回复的推文">${p.reply_preview?.username?'@'+escape(p.reply_preview.username):'这条推文'}</button></div>`:'';
  const open=role==='current'?'':` data-open-post="${escape(p.id)}" tabindex="0" aria-label="查看 @${escape(p.username)} 的推文详情"`;
- return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}<div class="post-body">${avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(p.username)} 的这条推文">@${escape(p.username)}</a><span class="timeline-date"> · ${escape(date(p.created_at))}</span></span></div>${excerptBadge(p)}${p.repost_id?'<span class="badge neutral">转推</span>':''}${role==='current'?excerptButton(p):''}${bookmarkButton(p)}${role==='current'?postMenuButton(p):''}</div>${relation}<div class="post-main"><div class="post-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(p)}${pollHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
+ return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}<div class="post-body">${avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(p.username)} 的这条推文">@${escape(p.username)}</a><span class="timeline-date"> · ${escape(date(p.created_at))}</span></span></div>${excerptBadge(p)}${p.repost_id?'<span class="badge neutral">转推</span>':''}${bookmarkButton(p)}${postMenuButton(p)}</div>${relation}<div class="post-main"><div class="post-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(p)}${pollHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
 }
 let timelinePrefetchTarget=null;
 const timelineObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>{
@@ -533,7 +538,7 @@ $('posts').addEventListener('keydown',event=>{
 $('load-more').addEventListener('click',()=>loadMorePosts());
 $('posts').addEventListener('click',event=>{
   const bookmark=event.target.closest('[data-bookmark-id]');if(bookmark){event.preventDefault();toggleBookmark(bookmark);return;}
-  const excerpt=event.target.closest('[data-excerpt-id]');if(excerpt){event.preventDefault();toggleExcerpt(excerpt);return;}
+  const excerpt=event.target.closest('[data-excerpt-id]');if(excerpt){event.preventDefault();closePostMenu();void toggleExcerpt(excerpt.dataset.excerptId,excerpt.dataset.excerptWanted==='1');return;}
   const menu=event.target.closest('[data-post-menu]');if(menu){event.preventDefault();togglePostMenu(menu);return;}
   const remove=event.target.closest('[data-delete-post]');if(remove){event.preventDefault();confirmDeletePost(remove);return;}
   const image=event.target.closest('[data-image]');if(image){

@@ -500,5 +500,4 @@
 #view-user #profile-follow[aria-pressed=true] { background:var(--paper);color:var(--ink);border-color:var(--border-strong); }
 #view-user .profile-identity>.profile-archive-status { margin:8px 0 0;font-size:12px;gap:6px; }
 #view-user .profile-identity>.profile-archive-status svg { width:14px;height:14px; }
-.post-header .post-excerpt-button{flex-shrink:0;padding:3px 12px;font-size:12px;margin:-4px 2px -4px 0}
 :is(#view-user,#view-home) .post-header>.excerpt-badge{flex-shrink:0;padding:1px 7px;border-radius:999px;background:var(--surface-raised);font-size:11px}

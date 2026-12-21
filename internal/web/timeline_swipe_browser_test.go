@@ -73,7 +73,7 @@ func TestTimelineSwipeBrowser(t *testing.T) {
 	}
 	swipe := func(from, to float64, cancelled bool) {
 		t.Helper()
-		y, err := chromedp.Run(browser, chromedp.Evaluate[float64](fmt.Sprintf(`(()=>{const p=$('timeline-panel'),r=p.getBoundingClientRect();for(let y=Math.max(250,r.top+120);y<Math.min(innerHeight-100,r.bottom-20);y+=20){const el=document.elementFromPoint(%f,y);if(p.contains(el)&&!el.closest('a,button,input,select,video,.video-slot'))return y;}return -1;})()`, from)))
+		y, err := chromedp.Run(browser, chromedp.Evaluate[float64](fmt.Sprintf(`(()=>{const p=$('timeline-panel'),r=p.getBoundingClientRect();const x=%[1]f,near=[...p.querySelectorAll('a,button,input,select,video,.video-slot')].map(e=>e.getBoundingClientRect()).filter(b=>b.width&&b.left-32<x&&b.right+32>x),clear=y=>near.every(b=>y<b.top-24||y>b.bottom+24);for(let y=Math.max(250,r.top+120);y<Math.min(innerHeight-100,r.bottom-20);y+=10){const el=document.elementFromPoint(x,y);if(p.contains(el)&&!el.closest('a,button,input,select,video,.video-slot')&&clear(y))return y;}return -1;})()`, from)))
 		if err != nil || y < 0 {
 			t.Fatal("no visible timeline swipe surface", y, err)
 		}
@@ -104,13 +104,20 @@ func TestTimelineSwipeBrowser(t *testing.T) {
 	eval(`(()=>{window.swipeEvents=[];for(const type of ['pointerdown','pointermove','pointerup','pointercancel','lostpointercapture'])document.addEventListener(type,e=>swipeEvents.push({type:e.type,target:e.target.outerHTML.slice(0,160),x:e.clientX,y:e.clientY,primary:e.isPrimary}),true);window.addEventListener('resize',()=>swipeEvents.push({type:'resize'}));return true})()`)
 	// A real touch drag tracks the finger and clips horizontally, then advances
 	// to the empty following feed. Empty feeds must also accept the next swipe.
-	touch(input.DispatchTouchEventTypeTouchStart, 320, 420)
-	touch(input.DispatchTouchEventTypeTouchMove, 170, 420)
+	// Start on card content, not on a header button (bookmark or post menu),
+	// which intentionally does not begin a swipe. Touch input snaps to
+	// nearby buttons, so keep a margin from the card header.
+	dragY, err := chromedp.Run(browser, chromedp.Evaluate[float64](`(()=>{const p=$('timeline-panel'),plain=y=>{const el=document.elementFromPoint(320,y);return p.contains(el)&&!el.closest('a,button,input,select,video,.video-slot,.post-header');};for(let y=420;y<innerHeight-100;y+=10){if(plain(y-20)&&plain(y)&&plain(y+20))return y;}return -1;})()`))
+	if err != nil || dragY < 0 {
+		t.Fatal("no timeline swipe surface", dragY, err)
+	}
+	touch(input.DispatchTouchEventTypeTouchStart, 320, dragY)
+	touch(input.DispatchTouchEventTypeTouchMove, 170, dragY)
 	if !eval(`$('home-feed').classList.contains('timeline-dragging')&&new DOMMatrix(getComputedStyle($('timeline-panel')).transform).m41<-100&&document.documentElement.scrollWidth<=innerWidth`) {
 		detail, _ := chromedp.Run(browser, chromedp.Evaluate[string](`JSON.stringify({events:swipeEvents,feed:$('home-feed').className,panel:$('timeline-panel').getBoundingClientRect().toJSON(),transform:getComputedStyle($('timeline-panel')).transform,width:document.documentElement.scrollWidth,reduced:matchMedia('(prefers-reduced-motion: reduce)').matches})`))
 		t.Fatal("timeline did not follow the finger or escaped its viewport", detail)
 	}
-	touch(input.DispatchTouchEventTypeTouchEnd, 170, 420)
+	touch(input.DispatchTouchEventTypeTouchEnd, 170, dragY)
 	wait(`$('timeline-panel').getAnimations().length>0`)
 	assertTab("following", 0)
 	swipe(320, 70, false)
