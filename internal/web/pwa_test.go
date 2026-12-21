@@ -30,11 +30,12 @@ func TestPWAResources(t *testing.T) {
 			if err := json.Unmarshal(get("/manifest.webmanifest", "application/manifest+json"), &manifest); err != nil {
 				t.Fatal(err)
 			}
-			if manifest.ID != "/" || manifest.Scope != "/" || manifest.StartURL != "/" || manifest.Display != "standalone" || len(manifest.Icons) != 3 {
+			// Manifest URLs are relative so the app also installs under a reverse-proxy sub-path.
+			if manifest.ID != "./" || manifest.Scope != "./" || manifest.StartURL != "./" || manifest.Display != "standalone" || len(manifest.Icons) != 3 {
 				t.Fatalf("invalid manifest: %+v", manifest)
 			}
 			for _, icon := range manifest.Icons {
-				cfg, err := png.DecodeConfig(bytes.NewReader(get(icon.Src, "image/png")))
+				cfg, err := png.DecodeConfig(bytes.NewReader(get("/"+icon.Src, "image/png")))
 				if err != nil || cfg.Width != cfg.Height || (cfg.Width != 192 && cfg.Width != 512) {
 					t.Fatalf("invalid icon %s: %+v %v", icon.Src, cfg, err)
 				}

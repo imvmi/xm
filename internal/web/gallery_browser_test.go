@@ -263,7 +263,7 @@ func TestGalleryCenteredSwipeBrowser(t *testing.T) {
 	wait(`imageIndex===2 && $('large-image').src.includes('/media/100/')`)
 	eval(`(()=>{$('image-dialog').close();return true})()`)
 	wait(`imageGallery.length===0`)
-	eval(`(()=>{document.querySelector('[data-image^="/media/50/"]').click();return true})()`)
+	eval(`(()=>{document.querySelector('[data-image^="media/50/"]').click();return true})()`)
 	wait(`imageIndex===3 && imageGallery.length===5`)
 	eval(`(()=>{location.hash='user/alice';return true})()`)
 	wait(`!$('image-dialog').open && state.view==='user' && !state.postsLoading && document.body.style.overflow===''`)

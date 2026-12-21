@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh-CN" data-theme-preference="system"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>API 文档 · XM</title><link rel="icon" href="/assets/favicon.svg"><link rel="stylesheet" href="/assets/api-docs.css"><script defer src="/assets/api-docs.js"></script></head><body>
-<header><a class="brand" href="/">XM <span>开发者文档</span></a><nav aria-label="页面入口"><a href="/#settings/credentials">管理凭据</a><a href="/docs/api/openapi.json" download="xm-openapi.json">下载 OpenAPI</a><a href="/">返回系统</a></nav></header>
+<html lang="zh-CN" data-theme-preference="system"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>API 文档 · XM</title><link rel="icon" href="../assets/favicon.svg"><link rel="stylesheet" href="../assets/api-docs.css"><script defer src="../assets/api-docs.js"></script></head><body>
+<header><a class="brand" href="../">XM <span>开发者文档</span></a><nav aria-label="页面入口"><a href="../#settings/credentials">管理凭据</a><a href="api/openapi.json" download="xm-openapi.json">下载 OpenAPI</a><a href="../">返回系统</a></nav></header>
 <div class="docs-layout"><aside><nav aria-label="文档目录"><a href="#quickstart">快速开始</a><a href="#auth">认证与权限</a><a href="#accounts">账号管理</a><a href="#tasks">任务模式与状态</a><a href="#timeline">时间线与媒体</a><a href="#resolve">推文链接解析</a><a href="#reliability">幂等、限流与错误</a><a href="#reference">接口参考</a></nav><small>API v1<br>站内独立文档 · 随系统更新</small></aside><main>
 <section id="quickstart"><p class="eyebrow">XM / EXTERNAL API</p><h1>连接你的归档工作流</h1><p class="lead">通过 API 管理授权账号、提交采集任务，读取已经归档的动态与媒体，或直接解析推文链接中的媒体资源。</p>
-<ol><li>进入<a href="/#settings/credentials">设置 → 凭据</a>，为调用方创建独立凭据，选择权限、账号范围与有效期。</li><li>保存创建时显示的完整密钥。关闭后无法再次查看，遗失时请轮换。</li><li>在 HTTPS 请求中传入 <code>Authorization: Bearer YOUR_API_KEY</code>。所有接口以 <code>/api/v1</code> 开头。</li></ol>
+<ol><li>进入<a href="../#settings/credentials">设置 → 凭据</a>，为调用方创建独立凭据，选择权限、账号范围与有效期。</li><li>保存创建时显示的完整密钥。关闭后无法再次查看，遗失时请轮换。</li><li>在 HTTPS 请求中传入 <code>Authorization: Bearer YOUR_API_KEY</code>。所有接口以 <code>/api/v1</code> 开头。</li></ol>
 <pre><code>curl 'https://xm.example.com/api/v1/me' \
   -H 'Authorization: Bearer YOUR_API_KEY'</code></pre><p>本文的域名、账号名和密钥均为占位示例。将域名替换为 XM 的实际地址，将密钥保存在调用方的秘密配置中。无需登录 Cookie 或 CSRF Token。</p></section>
 <section id="auth"><h2>认证与权限</h2><p>每次请求都检查凭据有效期、启用状态和权限。撤销或轮换后，旧密钥不能发起新请求，已经受理的任务继续执行。公开文档不包含真实密钥或归档内容。</p><div class="table-wrap"><table><thead><tr><th>权限</th><th>允许的操作</th></tr></thead><tbody id="api-scope-reference"></tbody></table></div><p>旧凭据的 accounts:write 展开为 accounts:create、accounts:update；tasks:create 展开为增量采集、历史补采及重试权限，原来同时有 tasks:rescan 时还保留重新扫描权限；timeline:read 展开为 timeline:list、posts:read；media:read 展开为 media:download、avatars:read。编辑保存后仅保留勾选的新权限，密钥无需轮换。</p><p>账号权限包含其归档推文内的引用内容；不包含其他账号的独立归档。外部接口不暴露收藏状态、X 登录 Cookie、管理员设置、存储连接、迁移和清理能力。未知或未授权的资源统一返回 404。</p><p>首版用于服务器之间调用，不开放浏览器跨域访问。不应将凭据嵌入公开网页或放入 URL 查询参数。</p></section>
@@ -80,5 +80,5 @@
   }
 }</code></pre><p>400：参数错误；401：凭据无效；403：权限不足；404：资源不存在、已清理或未授权；409：任务、幂等或解析冲突；429：限额超出或上游限流；502：上游解析失败；503：系统维护或暂不可用；504：查询或解析超时。每个响应带 X-Request-ID。媒体传输阶段的错误可能返回文本响应。</p></section>
 <section id="reference"><h2>接口参考</h2><p>下表根据服务端路由定义的 OpenAPI 文档加载。展开接口查看参数、请求示例和响应结构。</p><p id="docs-error" role="alert"></p><div id="api-reference"></div></section>
-<footer>XM API v1 · <a href="/#settings/credentials">管理凭据</a> · <a href="/docs/api/openapi.json">OpenAPI JSON</a></footer>
+<footer>XM API v1 · <a href="../#settings/credentials">管理凭据</a> · <a href="api/openapi.json">OpenAPI JSON</a></footer>
 </main></div></body></html>

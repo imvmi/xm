@@ -33,7 +33,7 @@ function database(){
 }
 function storage(){return {name:el('media-name').value.trim(),endpoint:el('media-endpoint').value.trim().replace(/\/+$/,''),prefix:el('media-prefix').value.trim().replace(/^\/+|\/+$/g,''),username:el('media-user').value,password:el('media-password').value,bucket:el('media-bucket').value.trim(),region:el('media-region').value.trim(),access_key:el('media-access').value,secret_key:el('media-secret').value,session_token:el('media-session').value,path_style:el('media-path-style').checked,timeout_seconds:Number(el('media-timeout').value)};}
 async function request(route,body){
- let r;try{r=await fetch('/api/setup/'+route,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}catch{throw new Error('无法连接服务，请确认服务仍在运行后重试。');}
+ let r;try{r=await fetch('api/setup/'+route,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}catch{throw new Error('无法连接服务，请确认服务仍在运行后重试。');}
  const data=await r.json().catch(()=>({error:'服务返回了无法识别的响应'}));if(!r.ok)throw new Error(data.error||'设置失败');return data;
 }
 function populate(c){
@@ -55,7 +55,7 @@ async function ready(){
  if(existing)el('setup-success-description').textContent='已接入原有数据库，管理员、存储及其他配置均已保留。请使用原管理员用户名和密码登录。';
  document.querySelectorAll('input[type="password"]').forEach(input=>input.value='');
  for(let i=0;i<25;i++){
-  try{const r=await fetch('/api/setup/status',{cache:'no-store'});const s=await r.json();if(r.ok&&s.needed===false){el('setup-ready').textContent='服务已就绪，请登录。';el('setup-login').disabled=false;return;}}catch{}
+  try{const r=await fetch('api/setup/status',{cache:'no-store'});const s=await r.json();if(r.ok&&s.needed===false){el('setup-ready').textContent='服务已就绪，请登录。';el('setup-login').disabled=false;return;}}catch{}
   await new Promise(resolve=>setTimeout(resolve,600));
  }
  el('setup-ready').textContent='设置已保存，服务尚未就绪。请检查服务日志，稍后再打开登录页面。';el('setup-login').disabled=false;
@@ -77,8 +77,8 @@ el('setup-back').addEventListener('click',()=>{if(!busy)showStep(step-1);});
 document.querySelectorAll('input[name="db-kind"]').forEach(input=>input.addEventListener('change',databaseChanged));
 el('media-kind').addEventListener('change',storageChanged);
 el('setup-confirm').addEventListener('input',()=>el('setup-confirm').setCustomValidity(''));
-el('setup-login').addEventListener('click',()=>location.replace('/'));
-fetch('/api/setup/status',{cache:'no-store'}).then(r=>r.json()).then(s=>{if(!s.needed)location.replace('/');}).catch(()=>{});
+el('setup-login').addEventListener('click',()=>location.replace('./'));
+fetch('api/setup/status',{cache:'no-store'}).then(r=>r.json()).then(s=>{if(!s.needed)location.replace('./');}).catch(()=>{});
 databaseChanged();storageChanged();
 
 async function loadDefaults(){

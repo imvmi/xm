@@ -51,7 +51,7 @@ func TestAPICredentialsBrowser(t *testing.T) {
 	password, _ := json.Marshal(testPassword)
 	eval(`(()=>{$('username').value='admin';$('password').value=` + string(password) + `;document.querySelector('#login-form button[type="submit"]').click();return true})()`)
 	wait(`state.authenticated && !$('settings-credentials').hidden && $('credential-list').textContent.includes('尚无 API 凭据')`)
-	if !eval(`document.querySelector('#settings-credentials a[href="/docs/api"]')!==null`) {
+	if !eval(`document.querySelector('#settings-credentials a[href="docs/api"]')!==null`) {
 		t.Fatal("docs guide missing")
 	}
 	eval(`(()=>{$('credential-new').click();$('credential-name').value='Integration';$('credential-accounts').value='alice';return true})()`)
@@ -125,7 +125,7 @@ func TestAPICredentialsBrowser(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait(`document.querySelectorAll('#api-reference>details').length>10 && document.querySelector('#resolve').textContent.includes('media:resolve') && document.querySelectorAll('#api-scope-reference tr').length===15`)
-	if !eval(`document.querySelector('a[href="/#settings/credentials"]')!==null && !document.body.textContent.includes(window.testFirstSecret||'xm_secret_placeholder')`) {
+	if !eval(`document.querySelector('a[href="../#settings/credentials"]')!==null && !document.body.textContent.includes(window.testFirstSecret||'xm_secret_placeholder')`) {
 		t.Fatal("docs link or privacy issue")
 	}
 	for _, width := range []int64{1280, 390} {
@@ -136,6 +136,6 @@ func TestAPICredentialsBrowser(t *testing.T) {
 			t.Fatal("docs overflow", width)
 		}
 	}
-	eval(`(()=>{document.querySelector('a[href="/#settings/credentials"]').click();return true})()`)
+	eval(`(()=>{document.querySelector('a[href="../#settings/credentials"]').click();return true})()`)
 	wait(`typeof state!=='undefined' && state.authenticated && !$('settings-credentials').hidden`)
 }

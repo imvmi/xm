@@ -26,7 +26,7 @@ async function api(path, method='GET', data, request={}) {
   if(method!=='GET'){options.headers['Content-Type']='application/json';options.headers['X-CSRF-Token']=state.csrf;options.body=JSON.stringify(data??{});}
   try{
     let res;
-    try{res=await fetch('/api'+path,options);}catch(err){if(controller.signal.aborted)throw err;throw new Error('无法连接服务，请检查服务是否正在运行');}
+    try{res=await fetch('api'+path,options);}catch(err){if(controller.signal.aborted)throw err;throw new Error('无法连接服务，请检查服务是否正在运行');}
     const body=await res.json().catch(err=>{if(controller.signal.aborted)throw err;return {error:'服务器返回了无法识别的响应'};});
     if(controller.signal.aborted)throw new DOMException('请求已取消','AbortError');
     if(res.status===401&&path!=='/login'){postReadControllers.delete(controller);showLogin();throw new Error('登录已过期，请重新登录');}
@@ -90,10 +90,13 @@ async function refreshOverview(force=false) {
   if(warning){banner.hidden=false;banner.append(document.createTextNode(warning+' '));const link=document.createElement('a');link.href='#settings';link.textContent='前往设置 →';banner.append(link);}
 }
 const titles={home:'首页',archive:'账号',user:'用户动态',activity:'任务',settings:'设置',notifications:'通知设置',resolve:'链接解析'};
+// Server-issued same-origin paths (e.g. /avatars/<id>) are made relative so the
+// app keeps working when a reverse proxy serves it under a sub-path like /xm/.
+function appPath(url){return typeof url==='string'&&url.startsWith('/')&&!url.startsWith('//')?url.slice(1):url;}
 function avatar(username, extra='', source='', target='') {
  const initials=escape(username.slice(0,2).toUpperCase()),alt=[...username].reduce((sum,c)=>sum+c.charCodeAt(0),0)%4;
  const tag=target?'a':'span',link=target?` href="${userURL(target)}" aria-label="查看 @${escape(username)} 的时间线"`:'';
- return `<${tag} class="avatar alt${alt} ${extra}"${link}><span class="avatar-fallback">${initials}</span>${source?`<img class="avatar-image" src="${escape(source)}" alt="" loading="lazy">`:''}</${tag}>`;
+ return `<${tag} class="avatar alt${alt} ${extra}"${link}><span class="avatar-fallback">${initials}</span>${source?`<img class="avatar-image" src="${escape(appPath(source))}" alt="" loading="lazy">`:''}</${tag}>`;
 }
 document.addEventListener('error',event=>{if(event.target instanceof HTMLImageElement&&event.target.classList.contains('avatar-image'))event.target.remove();},true);
 function handle(u){return u.current_username||u.username;}
@@ -251,12 +254,12 @@ for(const home of [false,true])for(const name of home?homeTimelineTabs:timelineT
 function defaultVideoMuted(){return state.settings?.video_default_muted!==false;}
 function mediaHTML(post) {
   const done=post.media.filter(m=>m.status==='done'&&!isPollMedia(m));let html='';
-  if(done.length){const photosOnly=done.every(m=>m.kind==='photo');html+=`<div class="media-grid ${done.length===1?'single':'media-mosaic'}${photosOnly?' photo-grid':''}" data-media-count="${done.length}"${photosOnly?` data-photo-count="${done.length}"`:''}>`;for(const m of done){const src=`/media/${encodeURIComponent(post.id)}/${encodeURIComponent(m.id)}`+(m.version?'?v='+encodeURIComponent(m.version):'');if(m.kind==='photo')html+=`<button type="button" class="media-button" data-image="${escape(src)}" aria-label="放大 @${escape(post.username)} 的归档图片"><img src="${escape(src)}" loading="lazy" alt="@${escape(post.username)} 的归档图片"></button>`;else html+=videoHTML(post,src);}html+='</div>';}
+  if(done.length){const photosOnly=done.every(m=>m.kind==='photo');html+=`<div class="media-grid ${done.length===1?'single':'media-mosaic'}${photosOnly?' photo-grid':''}" data-media-count="${done.length}"${photosOnly?` data-photo-count="${done.length}"`:''}>`;for(const m of done){const src=`media/${encodeURIComponent(post.id)}/${encodeURIComponent(m.id)}`+(m.version?'?v='+encodeURIComponent(m.version):'');if(m.kind==='photo')html+=`<button type="button" class="media-button" data-image="${escape(src)}" aria-label="放大 @${escape(post.username)} 的归档图片"><img src="${escape(src)}" loading="lazy" alt="@${escape(post.username)} 的归档图片"></button>`;else html+=videoHTML(post,src);}html+='</div>';}
   for(const m of post.media.filter(m=>m.status!=='done'&&!(isPollMedia(m)&&post.poll)))html+=`<div class="media-pending">${icon('image')}<span>${m.kind==='photo'?'图片':'视频'}${m.status==='ignored'?'已忽略（未下载，可在任务详情恢复重试）':m.status==='permanent'?'永久失败（不会自动重试）':m.status==='failed'?'下载失败（等待重试）':'等待下载'}${m.error?' · '+escape(m.error):''}</span></div>`;
   return html;
 }
 const isPollMedia=m=>String(m?.id||'').startsWith('poll-');
-function mediaSrc(post,m){return `/media/${encodeURIComponent(post.id)}/${encodeURIComponent(m.id)}`+(m.version?'?v='+encodeURIComponent(m.version):'');}
+function mediaSrc(post,m){return `media/${encodeURIComponent(post.id)}/${encodeURIComponent(m.id)}`+(m.version?'?v='+encodeURIComponent(m.version):'');}
 function pollHTML(post){
  const poll=post.poll;if(!poll||!Array.isArray(poll.choices)||!poll.choices.length)return '';
  const total=Number(poll.total)||0,top=Math.max(...poll.choices.map(c=>Number(c.count)||0)),ended=poll.final||(poll.ends_at&&new Date(poll.ends_at).getTime()<=Date.now());

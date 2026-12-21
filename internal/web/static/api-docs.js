@@ -1,7 +1,7 @@
 'use strict';
 const docsEscape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 (async()=>{try{
- const response=await fetch('/docs/api/openapi.json',{credentials:'omit'});if(!response.ok)throw Error('接口文档暂时不可用，请稍后刷新。');const spec=await response.json();
+ const response=await fetch('api/openapi.json',{credentials:'omit'});if(!response.ok)throw Error('接口文档暂时不可用，请稍后刷新。');const spec=await response.json();
  document.getElementById('api-scope-reference').innerHTML=spec['x-scopes'].map(s=>`<tr><td><code>${docsEscape(s.id)}</code></td><td>${docsEscape(s.description)}</td></tr>`).join('');
  document.getElementById('api-reference').innerHTML=Object.entries(spec.paths).flatMap(([path,methods])=>Object.entries(methods).map(([method,op])=>{
   const body=op.requestBody?.content?.['application/json'],parameters=op.parameters||[];
