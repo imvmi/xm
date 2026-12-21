@@ -174,8 +174,22 @@ func TestDeletePostBrowser(t *testing.T) {
 	password, _ := json.Marshal(testPassword)
 	eval(`(()=>{$('username').value='admin';$('password').value=` + string(password) + `;document.querySelector('#login-form button[type="submit"]').click();return true})()`)
 	wait(`state.authenticated && !state.postsLoading && state.postIDs.size===2`)
-	if !eval(`!document.querySelector('[data-post-menu]')`) {
-		t.Fatal("post menu must only appear on the detail page")
+	// The timeline cards carry the same menu; excerpts are toggled from it.
+	if !eval(`!!document.querySelector('article[data-post-id="200"] [data-post-menu="200"]') && !document.querySelector('.post-excerpt-button')`) {
+		t.Fatal("timeline cards should show the post menu instead of an excerpt button")
+	}
+	eval(`(()=>{document.querySelector('[data-post-menu="200"]').click();return true})()`)
+	wait(`document.querySelectorAll('.post-menu [role="menuitem"]').length===3 && document.querySelector('.post-menu [data-excerpt-id]').textContent.includes('加入摘录')`)
+	screenshot("timeline-menu.png")
+	eval(`(()=>{document.querySelector('.post-menu [data-excerpt-id]').click();return true})()`)
+	wait(`!document.querySelector('.post-menu') && !!document.querySelector('article[data-post-id="200"] .excerpt-badge')`)
+	eval(`(()=>{document.querySelector('[data-post-menu="200"]').click();return true})()`)
+	wait(`!!document.querySelector('.post-menu [data-excerpt-id]') && document.querySelector('.post-menu [data-excerpt-id]').textContent.includes('取消摘录')`)
+	eval(`(()=>{document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return true})()`)
+	wait(`!document.querySelector('.post-menu')`)
+	var excerpted int
+	if err := a.store.DB.QueryRow("SELECT COUNT(*) FROM post_excerpts WHERE post_id='200'").Scan(&excerpted); err != nil || excerpted != 1 {
+		t.Fatal("excerpt not saved from the timeline menu", err)
 	}
 	eval(`(()=>{location.hash='post/100';return true})()`)
 	wait(`state.focusPost==='100' && !state.postsLoading && !!document.querySelector('[data-post-menu="100"]') && !!document.querySelector('article[data-post-id="300"]')`)
@@ -184,7 +198,7 @@ func TestDeletePostBrowser(t *testing.T) {
 	}
 	screenshot("detail.png")
 	eval(`(()=>{document.querySelector('[data-post-menu="100"]').click();return true})()`)
-	wait(`document.querySelectorAll('.post-menu [role="menuitem"]').length===2 && document.activeElement.matches('.post-menu [role="menuitem"]')`)
+	wait(`document.querySelectorAll('.post-menu [role="menuitem"]').length===3 && document.activeElement.matches('.post-menu [role="menuitem"]')`)
 	screenshot("menu.png")
 	eval(`(()=>{document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));return true})()`)
 	wait(`!document.querySelector('.post-menu') && document.activeElement.dataset.postMenu==='100'`)
