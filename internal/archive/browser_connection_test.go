@@ -130,6 +130,70 @@ func TestCDPDiscovery(t *testing.T) {
 	}
 }
 
+func TestCDPEndpoint(t *testing.T) {
+	for _, tc := range []struct {
+		host string
+		port int
+		want string
+	}{
+		{"192.0.2.1", 9222, "http://192.0.2.1:9222"},
+		{"::1", 5818, "http://[::1]:5818"},
+		{"cdp.example.com", 9222, "http://cdp.example.com:9222"},
+		{"https://cdp.example.com", 0, "https://cdp.example.com"},
+		{"https://cdp.example.com:8443/chrome/", 9222, "https://cdp.example.com:8443/chrome"},
+		{"HTTP://[::1]:5818", 0, "http://[::1]:5818"},
+	} {
+		c := DefaultConfig()
+		c.BrowserMode, c.CDPHost, c.CDPPort = "cdp", tc.host, tc.port
+		if err := ValidateBrowser(c); err != nil {
+			t.Fatal(tc.host, err)
+		}
+		if u, err := CDPEndpoint(c); err != nil || u.String() != tc.want {
+			t.Fatalf("%s: %v %v", tc.host, u, err)
+		}
+	}
+	for _, bad := range []string{"ftp://x", "ws://x", "https://", "https://u:p@x", "https://x/?a=1", "https://x/#a", "https://x:0", "https://x:70000", "bad host", "-x.com", "127.0.0.1:9222", "https://bad_host"} {
+		c := DefaultConfig()
+		c.BrowserMode, c.CDPHost, c.CDPPort = "cdp", bad, 9222
+		if ValidateBrowser(c) == nil {
+			t.Fatal("accepted", bad)
+		}
+	}
+}
+
+func TestCDPDiscoveryURLPrefix(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/chrome/json/version" {
+			t.Error(r.URL.Path)
+		}
+		fmt.Fprint(w, `{"webSocketDebuggerUrl":"ws://127.0.0.1:9222/devtools/browser/fixture"}`)
+	}))
+	defer server.Close()
+	cfg := DefaultConfig()
+	cfg.BrowserMode, cfg.CDPHost = "cdp", server.URL+"/chrome/"
+	got, err := browserWebSocket(context.Background(), cfg)
+	if err != nil || got != "ws://"+strings.TrimPrefix(server.URL, "http://")+"/chrome/devtools/browser/fixture" {
+		t.Fatal(got, err)
+	}
+}
+
+func TestCDPHTTPSFailures(t *testing.T) {
+	tlsServer := httptest.NewTLSServer(http.NotFoundHandler())
+	defer tlsServer.Close()
+	plain := httptest.NewServer(http.NotFoundHandler())
+	defer plain.Close()
+	for _, tc := range []struct{ host, want string }{
+		{tlsServer.URL, "证书"},
+		{"https://" + strings.TrimPrefix(plain.URL, "http://"), "TLS 握手失败"},
+	} {
+		cfg := DefaultConfig()
+		cfg.BrowserMode, cfg.CDPHost = "cdp", tc.host
+		if _, err := browserWebSocket(context.Background(), cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Fatalf("%s: %v", tc.host, err)
+		}
+	}
+}
+
 func TestCDPDiscoveryCancellation(t *testing.T) {
 	ended := make(chan struct{})
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done(); close(ended) }))

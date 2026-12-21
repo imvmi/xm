@@ -791,19 +791,29 @@ $('chrome-mode').addEventListener('click',()=>action($('chrome-mode'),async()=>{
 
 function syncBrowserFields(){
  const remote=$('browser-mode').value==='cdp';$('cdp-fields').hidden=!remote;$('browser-local-help').hidden=remote;
- $('cdp-host').disabled=!remote;$('cdp-port').disabled=!remote;renderChromeMode();
+ $('cdp-host').disabled=!remote;syncCDPPort();renderChromeMode();
+}
+function cdpHostURL(){
+ const v=$('cdp-host').value.trim();if(!v.includes('://'))return null;
+ try{const u=new URL(v);return u.protocol==='http:'||u.protocol==='https:'?u:null}catch{return null}
+}
+function syncCDPPort(){
+ const remote=$('browser-mode').value==='cdp',u=remote&&cdpHostURL();
+ $('cdp-port').disabled=!remote||!!u;$('cdp-port-note').hidden=!u;
+ if(u)$('cdp-port').value=u.port||(u.protocol==='https:'?443:80);
 }
 function populateBrowserSettings(s){
  hydrateSettingsForm('browser-settings-form',()=>{$('browser-mode').value=s.browser_mode||'local';$('cdp-host').value=s.cdp_host||'127.0.0.1';$('cdp-port').value=s.cdp_port||9222;});syncBrowserFields();
 }
 $('browser-mode').addEventListener('change',syncBrowserFields);
+$('cdp-host').addEventListener('input',syncCDPPort);
 for(const event of ['input','change'])$('browser-settings-form').addEventListener(event,()=>{
  cancelBrowserDiagnostic();
  $('browser-connection-result').textContent='';$('chrome-result').textContent='';
 });
 function browserSettingsDraft(){
  const input={browser_mode:$('browser-mode').value};
- if(input.browser_mode==='cdp'){input.cdp_host=$('cdp-host').value.trim();input.cdp_port=Number($('cdp-port').value);}
+ if(input.browser_mode==='cdp'){input.cdp_host=$('cdp-host').value.trim();if(!input.cdp_host.includes('://'))input.cdp_port=Number($('cdp-port').value);}
  return input;
 }
 $('browser-settings-form').addEventListener('submit',event=>{event.preventDefault();action(event.submitter,async()=>{
@@ -930,7 +940,7 @@ function cancelBrowserDiagnostic(){
 async function testBrowserEnvironment(connectionOnly){
  if(chromeDiagnosticPending||chromeModePending||!$('browser-settings-form').reportValidity())return;
  const input={...browserSettingsDraft(),connection_only:connectionOnly};
- const label=input.browser_mode==='cdp'?`CDP ${input.cdp_host.includes(':')?'['+input.cdp_host+']':input.cdp_host}:${input.cdp_port}`:'本地 Chrome';
+ const label=input.browser_mode==='cdp'?(input.cdp_host.includes('://')?`CDP ${input.cdp_host}`:`CDP ${input.cdp_host.includes(':')?'['+input.cdp_host+']':input.cdp_host}:${input.cdp_port}`):'本地 Chrome';
  const result=$(connectionOnly?'browser-connection-result':'chrome-result');
  const controller=new AbortController();chromeDiagnosticController=controller;
  chromeDiagnosticPending=true;renderChromeMode();result.classList.remove('error');
