@@ -129,7 +129,12 @@ jobs:
           EOF_NOTES
 
           if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
-            echo "Release $tag already exists; uploading build assets and preserving its title and notes."
+            echo "Release $tag already exists; uploading build assets and preserving its notes."
+            # A release created in the web UI with an empty title is shown by GitHub as
+            # "<tag>: <commit subject>". Keep a custom title, but default an empty one to the bare tag.
+            if [[ -z "$(gh release view "$tag" --json name --jq .name)" ]]; then
+              gh release edit "$tag" --title "$title"
+            fi
           else
             gh release create "$tag" --verify-tag --title "$title" --notes-file release-notes.md --draft
             draft=true
