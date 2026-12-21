@@ -2,6 +2,8 @@ package archive
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -24,13 +26,92 @@ func ValidateBrowser(c Config) error {
 	if c.BrowserMode != "" && c.BrowserMode != "local" && c.BrowserMode != "cdp" {
 		return errors.New("浏览器模式必须为 local 或 cdp")
 	}
-	if c.CDPHost != "" && c.CDPHost != "localhost" && net.ParseIP(c.CDPHost) == nil {
-		return errors.New("CDP 地址请填写 IPv4、IPv6 或 localhost，不包含协议、路径和端口")
+	if c.CDPPort < 0 || c.CDPPort > 65535 {
+		return errors.New("CDP 端口必须为 1～65535")
 	}
-	if c.CDPPort < 0 || c.CDPPort > 65535 || (c.BrowserMode == "cdp" && (c.CDPHost == "" || c.CDPPort == 0)) {
+	if c.CDPHost == "" {
+		if c.BrowserMode == "cdp" {
+			return errors.New("CDP 模式需要填写地址")
+		}
+		return nil
+	}
+	if !CDPHostIsURL(c.CDPHost) && c.CDPPort == 0 && c.BrowserMode == "cdp" {
 		return errors.New("CDP 模式需要填写 IP 和 1～65535 范围内的端口")
 	}
-	return nil
+	_, err := CDPEndpoint(c)
+	return err
+}
+
+// CDPHostIsURL reports whether the configured CDP address is a full URL whose
+// scheme and port take precedence over the separate port setting.
+func CDPHostIsURL(host string) bool { return strings.Contains(host, "://") }
+
+// CDPEndpoint returns the HTTP(S) base URL for DevTools discovery. A bare IP,
+// localhost or domain keeps the legacy http://host:port form; a full http(s)
+// URL may carry its own port and a path prefix (e.g. behind a reverse proxy).
+func CDPEndpoint(c Config) (*url.URL, error) {
+	if !CDPHostIsURL(c.CDPHost) {
+		if !validCDPHostname(c.CDPHost) {
+			return nil, errors.New("CDP 地址请填写 IP、localhost、域名，或以 http:// / https:// 开头的完整地址")
+		}
+		port := c.CDPPort
+		if port == 0 {
+			port = 9222
+		}
+		return &url.URL{Scheme: "http", Host: net.JoinHostPort(c.CDPHost, strconv.Itoa(port))}, nil
+	}
+	u, err := url.Parse(c.CDPHost)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Opaque != "" {
+		return nil, errors.New("CDP 地址仅支持 http:// 或 https:// 开头的完整地址")
+	}
+	if u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, errors.New("CDP 地址不能包含用户名密码、查询参数或 #")
+	}
+	if !validCDPHostname(u.Hostname()) {
+		return nil, errors.New("CDP 地址中的主机名无效")
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return nil, errors.New("CDP 地址中的端口必须为 1～65535")
+		}
+	}
+	return &url.URL{Scheme: u.Scheme, Host: u.Host, Path: strings.TrimRight(u.Path, "/")}, nil
+}
+
+// CDPEffectivePort is the port actually used to reach the CDP endpoint.
+func CDPEffectivePort(c Config) int {
+	u, err := CDPEndpoint(c)
+	if err != nil {
+		return c.CDPPort
+	}
+	if p, err := strconv.Atoi(u.Port()); err == nil {
+		return p
+	}
+	if u.Scheme == "https" {
+		return 443
+	}
+	return 80
+}
+
+func validCDPHostname(h string) bool {
+	if h == "localhost" || net.ParseIP(h) != nil {
+		return true
+	}
+	h = strings.TrimSuffix(h, ".")
+	if h == "" || len(h) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(h, ".") {
+		if label == "" || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // Resolve discovery ourselves: malformed service/management-page responses
@@ -40,17 +121,24 @@ func browserWebSocket(ctx context.Context, cfg Config) (string, error) {
 	if err := ValidateBrowser(cfg); err != nil {
 		return "", err
 	}
-	host := net.JoinHostPort(cfg.CDPHost, strconv.Itoa(cfg.CDPPort))
+	base, err := CDPEndpoint(cfg)
+	if err != nil {
+		return "", err
+	}
+	label := base.String()
+	if base.Scheme == "http" && base.Path == "" {
+		label = base.Host // legacy IP:port label
+	}
 	client := &http.Client{Transport: &http.Transport{Proxy: nil}, Timeout: 10 * time.Second,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	defer client.CloseIdleConnections()
-	req, err := http.NewRequestWithContext(ctx, "GET", "http://"+host+"/json/version", nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", base.String()+"/json/version", nil)
 	if err != nil {
 		return "", err
 	}
 	resp, err := client.Do(req)
 	if err != nil {
-		return "", chromeCheckCause("chrome", fmt.Sprintf("CDP %s /json/version 请求失败：%s", host, browserConnectionReason(err)), err)
+		return "", chromeCheckCause("chrome", fmt.Sprintf("CDP %s /json/version 请求失败：%s", label, browserConnectionReason(err)), err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
@@ -67,10 +155,18 @@ func browserWebSocket(ctx context.Context, cfg Config) (string, error) {
 		return "", errors.New("CDP 返回无效响应，请填写 Chrome 调试端口而非管理页面端口")
 	}
 	u, err := url.Parse(info.WebSocket)
-	if err != nil || u.Scheme != "ws" || u.Host == "" || u.User != nil || !strings.HasPrefix(u.Path, "/devtools/browser/") || len(strings.TrimPrefix(u.Path, "/devtools/browser/")) == 0 {
+	if err != nil || (u.Scheme != "ws" && u.Scheme != "wss") || u.Host == "" || u.User != nil || !strings.HasPrefix(u.Path, "/devtools/browser/") || len(strings.TrimPrefix(u.Path, "/devtools/browser/")) == 0 {
 		return "", errors.New("CDP 响应缺少有效的浏览器 WebSocket 地址")
 	}
-	u.Host = host
+	// Chrome advertises its own (often loopback, plain ws) address; connect
+	// through the configured endpoint instead, keeping any proxy path prefix.
+	u.Scheme = "ws"
+	if base.Scheme == "https" {
+		u.Scheme = "wss"
+	}
+	u.Host = base.Host
+	u.Path = base.Path + u.Path
+	u.RawPath = ""
 	return u.String(), nil
 }
 
@@ -79,6 +175,11 @@ func browserWebSocket(ctx context.Context, cfg Config) (string, error) {
 func browserConnectionReason(err error) string {
 	var networkErr net.Error
 	var protocolErr *cdproto.Error
+	var certErr *tls.CertificateVerificationError
+	var unknownAuthority x509.UnknownAuthorityError
+	var hostnameErr x509.HostnameError
+	var invalidCert x509.CertificateInvalidError
+	var recordErr tls.RecordHeaderError
 	switch {
 	case errors.Is(err, syscall.ECONNRESET), errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
 		return "对端提前关闭连接，请检查 Chrome 服务和端口映射"
@@ -86,6 +187,10 @@ func browserConnectionReason(err error) string {
 		return "测试已取消"
 	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &networkErr) && networkErr.Timeout():
 		return "连接或响应超时，请检查地址、防火墙及浏览器是否响应"
+	case errors.As(err, &certErr), errors.As(err, &unknownAuthority), errors.As(err, &hostnameErr), errors.As(err, &invalidCert):
+		return "HTTPS 证书无效或不受信任，请使用受信任 CA 签发且与域名匹配的证书"
+	case errors.As(err, &recordErr), strings.Contains(err.Error(), "server gave HTTP response to HTTPS client"):
+		return "TLS 握手失败，该端口可能未启用 HTTPS，请检查地址协议"
 	case errors.Is(err, syscall.ECONNREFUSED):
 		return "连接被拒绝，请确认 Chrome 已启用远程调试并监听该地址和端口"
 	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH):

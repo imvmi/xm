@@ -118,8 +118,15 @@ func TestBrowserSettingsBrowser(t *testing.T) {
 	if a.Config().CDPHost != "192.0.2.10" || a.Config().CDPPort != 5818 {
 		t.Fatal("browser settings not saved")
 	}
+	// A full URL decides the port; clearing it restores the editable port.
+	if !eval(`(()=>{$('cdp-host').value='https://cdp.example.com/chrome';$('cdp-host').dispatchEvent(new Event('input',{bubbles:true}));return $('cdp-port').disabled && $('cdp-port').value==='443' && !$('cdp-port-note').hidden && !('cdp_port' in browserSettingsDraft())})()`) {
+		t.Fatal("URL host did not lock the port")
+	}
+	if !eval(`(()=>{$('cdp-host').value='192.0.2.10';$('cdp-host').dispatchEvent(new Event('input',{bubbles:true}));$('cdp-port').value='5818';return !$('cdp-port').disabled && $('cdp-port-note').hidden})()`) {
+		t.Fatal("bare host did not unlock the port")
+	}
 	// A server rejection preserves the saved configuration and the editable draft.
-	eval(`(()=>{$('cdp-host').value='http://bad';$('cdp-host').dispatchEvent(new Event('input',{bubbles:true}));$('save-browser-settings').click();return true})()`)
+	eval(`(()=>{$('cdp-host').value='bad host';$('cdp-host').dispatchEvent(new Event('input',{bubbles:true}));$('save-browser-settings').click();return true})()`)
 	wait(`!$('save-browser-settings').disabled && !$('toast').hidden && $('toast').textContent.includes('CDP 地址')`)
 	if a.Config().CDPHost != "192.0.2.10" || !eval(`settingsFormDirty('browser-settings-form')`) {
 		t.Fatal("failed save discarded saved state or draft")

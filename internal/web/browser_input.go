@@ -28,8 +28,19 @@ func (v browserSettingsInput) apply(cfg *archive.Config) error {
 	if v.CDPPort != nil {
 		cfg.CDPPort = *v.CDPPort
 	}
-	if (v.CDPHost != nil && cfg.CDPHost == "") || (v.CDPPort != nil && cfg.CDPPort < 1) {
+	if v.CDPHost != nil && cfg.CDPHost == "" {
+		return errors.New("CDP 地址不能为空")
+	}
+	urlHost := archive.CDPHostIsURL(cfg.CDPHost)
+	if v.CDPPort != nil && cfg.CDPPort < 1 && !urlHost {
 		return errors.New("CDP 地址不能为空，端口必须为 1～65535")
 	}
-	return archive.ValidateBrowser(*cfg)
+	if err := archive.ValidateBrowser(*cfg); err != nil {
+		return err
+	}
+	if urlHost {
+		// A full URL decides its own port; store it so the saved port matches.
+		cfg.CDPPort = archive.CDPEffectivePort(*cfg)
+	}
+	return nil
 }

@@ -61,7 +61,7 @@ func TestBrowserDiagnosticUsesUnsavedDraft(t *testing.T) {
 		return archive.ChromeInfo{}, nil
 	}
 	for _, input := range []map[string]any{
-		{"browser_mode": ""}, {"browser_mode": "bad"}, {"cdp_host": "http://127.0.0.1"},
+		{"browser_mode": ""}, {"browser_mode": "bad"}, {"cdp_host": "ftp://127.0.0.1"}, {"cdp_host": "https://u:p@cdp.example.com"},
 		{"cdp_host": ""}, {"cdp_port": 0}, {"cdp_port": 65536}, {"cdp_port": 1.5},
 		{"proxy": "http://127.0.0.1:1"}, {"chrome_path": "/unexpected"},
 	} {
@@ -128,7 +128,7 @@ func TestBrowserSettingsPersistValidateAndDiagnose(t *testing.T) {
 	if !called {
 		t.Fatal("diagnostic skipped")
 	}
-	for _, bad := range []map[string]any{{"browser_mode": ""}, {"browser_mode": "remote"}, {"cdp_host": "http://127.0.0.1"}, {"cdp_host": "127.0.0.1:9222"}, {"cdp_host": ""}, {"cdp_port": 0}, {"cdp_port": 65536}, {"cdp_port": -1}} {
+	for _, bad := range []map[string]any{{"browser_mode": ""}, {"browser_mode": "remote"}, {"cdp_host": "ws://127.0.0.1"}, {"cdp_host": "bad host"}, {"cdp_host": "https://cdp.example.com/?token=1"}, {"cdp_host": "127.0.0.1:9222"}, {"cdp_host": ""}, {"cdp_port": 0}, {"cdp_port": 65536}, {"cdp_port": -1}} {
 		ok(t, b.request("PUT", "/api/settings", bad, "http://localhost", true), 400)
 		if a.Config().CDPHost != cfg.CDPHost || a.Config().CDPPort != cfg.CDPPort || a.Config().BrowserMode != "cdp" {
 			t.Fatal("invalid update altered configuration")
@@ -164,6 +164,25 @@ func TestBrowserConnectionChangesInvalidateReuse(t *testing.T) {
 		change(&updated)
 		if sessionKey(updated, archive.Cookies{}) == key {
 			t.Fatal("connection change reused old browser")
+		}
+	}
+}
+
+func TestBrowserSettingsAcceptHTTPSURL(t *testing.T) {
+	a := testApp(t)
+	b := login(t, a)
+	for _, tc := range []struct {
+		host string
+		port int
+	}{{"https://cdp.example.com/chrome", 443}, {"https://cdp.example.com:8443", 8443}, {"http://[::1]:5818/", 5818}, {"cdp.example.com", 9333}} {
+		input := map[string]any{"browser_mode": "cdp", "cdp_host": tc.host}
+		if tc.host == "cdp.example.com" {
+			input["cdp_port"] = 9333
+		}
+		ok(t, b.request("PUT", "/api/settings", input, "http://localhost", true), 200)
+		cfg, err := a.store.LoadSettings(a.Config())
+		if err != nil || cfg.CDPHost != tc.host || cfg.CDPPort != tc.port {
+			t.Fatalf("%s: got %q:%d %v", tc.host, cfg.CDPHost, cfg.CDPPort, err)
 		}
 	}
 }
