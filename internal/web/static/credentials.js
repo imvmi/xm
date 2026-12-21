@@ -20,10 +20,22 @@ function editAPICredential(id=''){
  for(const el of document.querySelectorAll('[data-api-scope]'))el.checked=(c?.scopes||['accounts:read','timeline:list','posts:read','media:download','avatars:read']).includes(el.dataset.apiScope);
  credentialScopeFields();acceptSettingsForm('credential-form');$('credential-editor').scrollIntoView({behavior:'smooth',block:'start'});$('credential-name').focus({preventScroll:true});
 }
+function credentialStatus(c){
+ if(c.revoked_at)return ['已撤销','neutral'];if(!c.enabled)return ['已停用','warn'];
+ if(c.expires_at&&c.expires_at<=Date.now()/1000)return ['已过期','warn'];return ['有效','ok'];
+}
+function credentialCardHTML(c){
+ const [label,tone]=credentialStatus(c),id=escape(c.id);
+ const accounts=c.all_accounts?'<span class="credential-chip">全部账号</span>':c.accounts.length?c.accounts.map(a=>`<span class="credential-chip">@${escape(a)}</span>`).join(''):'<span class="muted">未授权归档账号</span>';
+ const scopes=c.scopes.map(s=>`<span class="credential-chip">${escape(apiScopeLabels[s]||s)}</span>`).join('');
+ const lastUsed=c.last_used_at?escape(date(c.last_used_at)):c.scopes.includes('media:resolve')?'无记录<span class="muted">（解析调用不记录）</span>':'尚未使用';
+ const actions=c.revoked_at?'':`<div class="credential-actions"><button type="button" class="button secondary" data-credential-edit="${id}">编辑</button><button type="button" class="button secondary" data-credential-action="rotate" data-id="${id}">轮换密钥</button><button type="button" class="button credential-revoke" data-credential-action="revoke" data-id="${id}">撤销</button></div>`;
+ return `<article class="credential-card${c.revoked_at?' revoked':''}"><header class="credential-card-head"><div class="credential-title"><strong>${escape(c.name)}</strong><span class="badge ${tone}">${label}</span>${c.description?`<p>${escape(c.description)}</p>`:''}</div>${actions}</header><dl class="credential-meta"><dt>账号范围</dt><dd class="credential-chips">${accounts}</dd><dt>权限</dt><dd class="credential-chips">${scopes}</dd><dt>标识</dt><dd><code class="credential-id">${id}</code><button type="button" class="text-button" data-credential-copy="${id}" aria-label="复制凭据标识">复制</button></dd><dt>密钥尾号</dt><dd><code>…${escape(c.secret_tail)}</code></dd><dt>有效期</dt><dd>${c.expires_at?escape(date(c.expires_at)):'永不过期'}</dd><dt>最近使用</dt><dd>${lastUsed}</dd></dl></article>`;
+}
 async function refreshAPICredentials(){
  const request=++apiCredentialRequest;const [data,audit]=await Promise.all([api('/credentials'),api('/credentials/audit')]);if(request!==apiCredentialRequest||!state.authenticated)return;
  apiCredentials=data.items;renderAPIScopes(data.scope_definitions);$('credential-new').disabled=false;
- $('credential-list').innerHTML=data.items.length?data.items.map(c=>{const expired=c.expires_at&&c.expires_at<=Date.now()/1000,label=c.revoked_at?'已撤销':!c.enabled?'已停用':expired?'已过期':'有效';return `<article class="credential-card"><div><strong>${escape(c.name)}</strong> <span class="badge neutral">${label}</span><p>${escape(c.description)}</p><small>标识 ${escape(c.id)} · 密钥尾号 ${escape(c.secret_tail)}</small><p>${c.all_accounts?'全部账号':escape(c.accounts.join('、')||'未授权归档账号')}</p><p>${c.scopes.map(s=>escape(apiScopeLabels[s]||s)).join(' · ')}</p><small>有效期：${c.expires_at?escape(date(c.expires_at)):'永不过期'} · 最近使用：${c.last_used_at?escape(date(c.last_used_at)):c.scopes.includes('media:resolve')?'无记录（解析调用不记录）':'尚未使用'}</small></div>${c.revoked_at?'':`<div class="form-actions"><button type="button" class="button secondary" data-credential-edit="${escape(c.id)}">编辑</button><button type="button" class="button secondary" data-credential-action="rotate" data-id="${escape(c.id)}">轮换密钥</button><button type="button" class="button danger" data-credential-action="revoke" data-id="${escape(c.id)}">撤销</button></div>`}</article>`;}).join(''):'<p class="muted">尚无 API 凭据。创建后将密钥交付给需要接入的调用方。</p>';
+ $('credential-list').innerHTML=data.items.length?data.items.map(credentialCardHTML).join(''):'<p class="muted">尚无 API 凭据。创建后将密钥交付给需要接入的调用方。</p>';
  $('credential-audit').innerHTML=audit.length?audit.map(e=>`<div class="credential-audit-row"><code>${escape(e.action)}</code><small>${escape(date(e.created_at))} · ${escape(e.credential_id)} · HTTP ${Number(e.status)}</small></div>`).join(''):'<p class="muted">暂无操作记录。</p>';
 }
 function showAPISecret(secret){$('credential-secret').value=secret;$('credential-secret-status').textContent='完整密钥只在本次显示，关闭后无法再次查看。';$('credential-secret-dialog').showModal();}
@@ -33,6 +45,7 @@ $('credential-close').addEventListener('click',()=>{$('credential-editor').hidde
 $('credential-scopes').addEventListener('change',credentialScopeFields);
 $('credential-all-accounts').addEventListener('change',credentialScopeFields);$('credential-no-expiry').addEventListener('change',credentialScopeFields);
 $('credential-list').addEventListener('click',e=>{
+ const copy=e.target.closest('[data-credential-copy]');if(copy){navigator.clipboard?.writeText(copy.dataset.credentialCopy).then(()=>toast('凭据标识已复制'),()=>toast('复制失败，请手动选择标识',true));return;}
  const edit=e.target.closest('[data-credential-edit]');if(edit){editAPICredential(edit.dataset.credentialEdit);return;}
  const button=e.target.closest('[data-credential-action]');if(!button)return;apiCredentialPending={id:button.dataset.id,kind:button.dataset.credentialAction};
  const c=apiCredentials.find(c=>c.id===apiCredentialPending.id);$('credential-action-text').textContent=apiCredentialPending.kind==='rotate'?`轮换“${c.name}”的密钥后，旧密钥立即失效。请将新密钥更新到调用方。`:`撤销“${c.name}”后，新请求会被拒绝。已提交任务继续执行；此操作无法撤销。`;
