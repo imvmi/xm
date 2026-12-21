@@ -10,7 +10,7 @@ function fixture() {
   let claimed = false, skipped = false;
   const offline = new Response('offline screen');
   const cache = {addAll: async requests => added.push(...requests), match: async () => offline};
-  const self = {location: {origin:'https://xm.test'}, clients:{claim:async()=>{claimed=true}},
+  const self = {location: new URL('https://xm.test/sw.js'), clients:{claim:async()=>{claimed=true}},
     skipWaiting:()=>{skipped=true}, addEventListener:(name,fn)=>{events[name]=fn}};
   const ctx = vm.createContext({URL, Request, Response, AbortController, setTimeout, clearTimeout, self,
     caches: {open:async()=>cache, keys:async()=>['xm-pwa-old','xm-pwa-__XM_REVISION__','unrelated-cache'], delete:async name=>deleted.push(name)},

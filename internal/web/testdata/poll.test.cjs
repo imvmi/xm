@@ -17,7 +17,7 @@ test('poll renders choices, percentages, images and the final result',()=>{
  assert.match(html,/A &lt;b&gt;/);
  assert.match(html,/>6\.8%</);
  assert.match(html,/>49\.4%</);
- assert.match(html,/data-image="\/media\/9\/poll-1\?v=v1"/);
+ assert.match(html,/data-image="media\/9\/poll-1\?v=v1"/);
  assert.match(html,/poll-thumb-pending/);
  assert.match(html,/<li class="poll-choice leading"><button[^>]*poll-4/);
  assert.match(html,/765 次投票 · 最终结果/);
@@ -25,7 +25,7 @@ test('poll renders choices, percentages, images and the final result',()=>{
 });
 test('poll images stay out of the media grid and pending notices',()=>{
  const html=context().mediaHTML({id:'9',username:'alice',poll,media});
- assert.match(html,/\/media\/9\/p"/);
+ assert.match(html,/"media\/9\/p"/);
  assert.doesNotMatch(html,/poll-/);
  assert.doesNotMatch(html,/media-pending/);
 });

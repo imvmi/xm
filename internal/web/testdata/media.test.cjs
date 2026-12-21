@@ -25,9 +25,9 @@ function fixture(){
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 test('media renders original versioned images and videos without src or posters',()=>{
  const f=fixture(),html=f.ctx.mediaHTML({id:'100',username:'alice',media:[{id:'p',kind:'photo',status:'done',version:'abcd'},{id:'v',kind:'video',status:'done',version:'efgh'}]});
- assert.match(html,/<img src="\/media\/100\/p\?v=abcd" loading="lazy"/);
- assert.match(html,/data-image="\/media\/100\/p\?v=abcd"/);
- assert.match(html,/data-video-src="\/media\/100\/v\?v=efgh"/);
+ assert.match(html,/<img src="media\/100\/p\?v=abcd" loading="lazy"/);
+ assert.match(html,/data-image="media\/100\/p\?v=abcd"/);
+ assert.match(html,/data-video-src="media\/100\/v\?v=efgh"/);
  assert.match(html,/<video[^>]*preload="none"[^>]*hidden/);
  assert.doesNotMatch(html,/<video[^>]*\ssrc=|poster=|thumbnail/);
 });
