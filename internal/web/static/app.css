@@ -1,4 +1,4 @@
-@import url('/assets/base.css');
+@import url('base.css');
 :root {
   color-scheme:light;
   --bg:#fff; --paper:#fff; --ink:#0f1419; --muted:#536471;

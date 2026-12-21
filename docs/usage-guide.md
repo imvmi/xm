@@ -142,7 +142,20 @@ go build -o xm ./cmd/xm
 ./xm serve -config /absolute/path/config.yaml -listen 127.0.0.1:9980 -secure-cookie
 ```
 
-`-secure-cookie` 用于浏览器通过 HTTPS 访问的部署；普通本地 HTTP 访问不加此参数。反向代理须保留原始 `Host` 和 `Origin`，把整个站点根路径转发给 XM。首次设置尚未完成时，服务只允许绑定回环地址，避免远程访问者抢先创建管理员；完成初始化后才可按需监听其他接口。远程访问应使用 HTTPS 或 SSH 隧道保护 Cookie、密码和私密内容。停止时使用 SIGTERM / Ctrl+C，以便取消采集并保留已保存结果。
+`-secure-cookie` 用于浏览器通过 HTTPS 访问的部署；普通本地 HTTP 访问不加此参数。反向代理须保留原始 `Host` 和 `Origin`，可以把站点根路径或一个子路径（如 `/xm/`）转发给 XM。首次设置尚未完成时，服务只允许绑定回环地址，避免远程访问者抢先创建管理员；完成初始化后才可按需监听其他接口。远程访问应使用 HTTPS 或 SSH 隧道保护 Cookie、密码和私密内容。停止时使用 SIGTERM / Ctrl+C，以便取消采集并保留已保存结果。
+
+挂在子路径时，代理需去掉前缀后再转发，并让不带结尾斜杠的地址跳转到带斜杠的地址。以 Nginx 为例（`proxy_pass` 末尾的 `/` 负责去掉 `/xm` 前缀）：
+
+```nginx
+location = /xm { return 301 /xm/; }
+location /xm/ {
+    proxy_pass http://127.0.0.1:9980/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
+}
+```
+
+网页、接口、媒体、头像和 PWA 都按相对路径请求，因此无需在 XM 中配置子路径。登录 Cookie 的路径为 `/`，同一域名下的其他应用也能收到它；需要隔离时请使用独立子域名。外部 API 调用地址同样带上前缀，例如 `https://example.com/xm/api/v1/me`。
 
 仓库不提供预置配置或示例配置文件。全新部署直接运行 `./xm serve`，首次设置完成后自动生成本机 `config.yaml`（已被 Git 忽略）；设置完成前不会生成此文件。它只保留启动所需的数据库连接信息和本地数据目录，生成结果如下：
 

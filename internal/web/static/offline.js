@@ -9,9 +9,9 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 8000);
     try {
-      const response = await fetch('/healthz', {cache:'no-store', signal:controller.signal});
+      const response = await fetch('healthz', {cache:'no-store', signal:controller.signal});
       if (!response.ok) throw new Error('unavailable');
-      if (location.pathname === '/offline.html') location.replace('/' + location.hash);
+      if (location.pathname.endsWith('offline.html')) location.replace('./' + location.hash);
       else location.reload();
     } catch (_) {
       status.textContent = '仍无法连接，请稍后重试。';

@@ -144,7 +144,7 @@
     }
     else showUpdate();
   });
-  navigator.serviceWorker.register('/sw.js', {scope:'/', updateViaCache:'none'}).then(value => {
+  navigator.serviceWorker.register('sw.js', {scope:'./', updateViaCache:'none'}).then(value => {
     registration = value;
     showUpdate();
     registration.addEventListener('updatefound', () => {
