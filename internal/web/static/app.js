@@ -789,6 +789,10 @@ $('chrome-mode').addEventListener('click',()=>action($('chrome-mode'),async()=>{
  }finally{chromeModePending=false;renderChromeMode();}
 }));
 
+function syncBrowserFields(){
+ const remote=$('browser-mode').value==='cdp';$('cdp-fields').hidden=!remote;$('browser-local-help').hidden=remote;
+ $('cdp-host').disabled=!remote;syncCDPPort();renderChromeMode();
+}
 function cdpHostURL(){
  const v=$('cdp-host').value.trim();if(!v.includes('://'))return null;
  try{const u=new URL(v);return u.protocol==='http:'||u.protocol==='https:'?u:null}catch{return null}
@@ -798,15 +802,11 @@ function syncCDPPort(){
  $('cdp-port').disabled=!remote||!!u;$('cdp-port-note').hidden=!u;
  if(u)$('cdp-port').value=u.port||(u.protocol==='https:'?443:80);
 }
-function syncBrowserFields(){
- const remote=$('browser-mode').value==='cdp';$('cdp-fields').hidden=!remote;$('browser-local-help').hidden=remote;
- $('cdp-host').disabled=!remote;syncCDPPort();renderChromeMode();
-}
-$('cdp-host').addEventListener('input',syncCDPPort);
 function populateBrowserSettings(s){
  hydrateSettingsForm('browser-settings-form',()=>{$('browser-mode').value=s.browser_mode||'local';$('cdp-host').value=s.cdp_host||'127.0.0.1';$('cdp-port').value=s.cdp_port||9222;});syncBrowserFields();
 }
 $('browser-mode').addEventListener('change',syncBrowserFields);
+$('cdp-host').addEventListener('input',syncCDPPort);
 for(const event of ['input','change'])$('browser-settings-form').addEventListener(event,()=>{
  cancelBrowserDiagnostic();
  $('browser-connection-result').textContent='';$('chrome-result').textContent='';
