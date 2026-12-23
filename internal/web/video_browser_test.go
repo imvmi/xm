@@ -200,10 +200,10 @@ func TestVideoFullscreenControlsBrowser(t *testing.T) {
 				t.Fatalf("fallback layout/progress at %d %s", width, theme)
 			}
 			// The download link is a real same-origin attachment and leaves the player alone.
-			eval(`(()=>{window.downloadClicks=0;const link=expandedVideoShell.querySelector('.video-download');link.onclick=()=>{downloadClicks++;};document.addEventListener('click',e=>{if(e.target.closest('.video-download')){window.downloadBlocked=e.defaultPrevented;e.preventDefault();}},{once:true});return true})()`)
-			click(".video-download")
+			eval(`(()=>{window.downloadClicks=0;const link=expandedVideoShell.querySelector('.media-download');link.onclick=()=>{downloadClicks++;};document.addEventListener('click',e=>{if(e.target.closest('.media-download')){window.downloadBlocked=e.defaultPrevented;e.preventDefault();}},{once:true});return true})()`)
+			click(".media-download")
 			wait(`downloadClicks===1`)
-			if !eval(`(()=>{const link=expandedVideoShell.querySelector('.video-download'),r=link.getBoundingClientRect();return !downloadBlocked && link.href===v.src+'&download=1' && r.right<=innerWidth && r.right>innerWidth-40 && r.top<40 && v.paused})()`) {
+			if !eval(`(()=>{const link=expandedVideoShell.querySelector('.media-download'),r=link.getBoundingClientRect();return !downloadBlocked && link.href===v.src+'&download=1' && r.right<=innerWidth && r.right>innerWidth-40 && r.top<40 && v.paused})()`) {
 				t.Fatal("download control was blocked, misplaced or affected playback")
 			}
 			if dir := os.Getenv("XM_UI_SCREENSHOT_DIR"); dir != "" {

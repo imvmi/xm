@@ -136,6 +136,10 @@ func TestMixedMediaGridBrowser(t *testing.T) {
 		if !eval(`[...document.querySelectorAll('#posts>[data-post-id="302"] [data-image]')].every(b=>imageGallery.includes(b.dataset.image))&&$('large-image').getAttribute('src')===document.querySelector('#posts>[data-post-id="302"] [data-image]').dataset.image&&getComputedStyle($('large-image')).objectFit==='contain'`) {
 			t.Fatal("mixed grid lost original image gallery")
 		}
+		// The download link follows the image on screen.
+		if !eval(`(()=>{const link=$('image-download'),r=link.getBoundingClientRect(),matches=()=>link.href===new URL($('large-image').getAttribute('src')+'&download=1',document.baseURI).href,first=link.href;if(!matches()||r.width<40||r.right>innerWidth||r.top<0||document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('a')!==link)return false;showGalleryImage(imageIndex+1);return matches()&&link.href!==first})()`) {
+			t.Fatal("image download link missing, covered or stale", width)
+		}
 		eval(`(()=>{$('image-dialog').close();return true})()`)
 	}
 }
