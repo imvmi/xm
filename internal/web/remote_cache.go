@@ -260,7 +260,7 @@ func (a *App) ensureRemoteMediaCached(ctx context.Context, id, key string, size 
 	return path, nil
 }
 
-func serveRemoteCacheFile(w http.ResponseWriter, r *http.Request, path, key, ext string) bool {
+func (a *App) serveRemoteCacheFile(w http.ResponseWriter, r *http.Request, path, key, ext string) bool {
 	f, err := os.Open(path)
 	if err != nil {
 		return false
@@ -273,7 +273,7 @@ func serveRemoteCacheFile(w http.ResponseWriter, r *http.Request, path, key, ext
 		return false
 	}
 	w.Header().Set("Content-Type", mime.TypeByExtension(ext))
-	w.Header().Set("Content-Disposition", "inline")
+	w.Header().Set("Content-Disposition", a.mediaDisposition(r, ext))
 	w.Header().Set("X-XM-Media-Cache", "hit")
 	// Cache mtime is an LRU access timestamp, not the content modification time.
 	// Use the archive's ETag instead; it stays stable across cache hits/refills.
@@ -296,7 +296,7 @@ func (a *App) remoteMedia(w http.ResponseWriter, r *http.Request, id, key string
 	cache := a.remoteMediaCacheSettings()
 	if cache.Enabled && r.Method == http.MethodGet && size <= cache.MaxBytes {
 		path := remoteMediaCachePath(a.Config().DataDir, id, key, hash, ext, size)
-		if validRemoteMediaCache(path, size) && serveRemoteCacheFile(w, r, path, key, ext) {
+		if validRemoteMediaCache(path, size) && a.serveRemoteCacheFile(w, r, path, key, ext) {
 			return
 		}
 		// Video startup and speculative metadata requests must never wait for a
@@ -304,7 +304,7 @@ func (a *App) remoteMedia(w http.ResponseWriter, r *http.Request, id, key string
 		// videos remain usable; cache misses stream from remote storage.
 		if ext != ".mp4" {
 			path, err := a.ensureRemoteMediaCached(r.Context(), id, key, size, hash, ext, cache.MaxBytes)
-			if err == nil && serveRemoteCacheFile(w, r, path, key, ext) {
+			if err == nil && a.serveRemoteCacheFile(w, r, path, key, ext) {
 				return
 			}
 		}
@@ -336,7 +336,7 @@ func (a *App) streamRemoteMedia(w http.ResponseWriter, r *http.Request, id, key 
 		}
 	}
 	w.Header().Set("Content-Type", mime.TypeByExtension(ext))
-	w.Header().Set("Content-Disposition", "inline")
+	w.Header().Set("Content-Disposition", a.mediaDisposition(r, ext))
 	w.Header().Set("X-XM-Media-Cache", "miss")
 	http.ServeContent(w, r, filepath.Base(key), time.Time{}, reader)
 }

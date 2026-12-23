@@ -58,11 +58,11 @@ function syncTimelineAutoplay(){
  else startTimelineVideo(next.closest('.video-shell').querySelector('[data-video-src]'),true);
 }
 function videoIcon(name){
- const paths={play:'<path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/>',pause:'<path d="M7 5h4v14H7zm6 0h4v14h-4z" fill="currentColor" stroke="none"/>',muted:'<path d="M11 5 6 9H3v6h3l5 4zM16 9l6 6m0-6-6 6"/>',sound:'<path d="M11 5 6 9H3v6h3l5 4zM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',expand:'<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>',collapse:'<path d="M3 9h6V3m12 6h-6V3M9 21v-6H3m12 6v-6h6"/>'};
+ const paths={play:'<path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/>',pause:'<path d="M7 5h4v14H7zm6 0h4v14h-4z" fill="currentColor" stroke="none"/>',muted:'<path d="M11 5 6 9H3v6h3l5 4zM16 9l6 6m0-6-6 6"/>',sound:'<path d="M11 5 6 9H3v6h3l5 4zM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',expand:'<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/>',collapse:'<path d="M3 9h6V3m12 6h-6V3M9 21v-6H3m12 6v-6h6"/>'};
  return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]||paths.play}</svg>`;
 }
 function videoHTML(post,src){
- return `<div class="video-slot"><div class="video-shell"><button type="button" class="video-load" data-video-src="${escape(src)}" aria-label="全屏播放 @${escape(post.username)} 的归档原视频"><span aria-hidden="true">▶</span><strong>播放原视频</strong><small>点击全屏播放 · 原始画质</small></button><video playsinline preload="none" tabindex="0" role="button" hidden aria-label="点击全屏显示视频" aria-expanded="false"></video><span class="video-loading" role="status" hidden>正在加载…</span><span class="video-seek-hint" aria-hidden="true" hidden></span><div class="video-controls" hidden><button type="button" data-video-action="play" aria-label="播放">${videoIcon('play')}</button><input class="video-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="视频播放进度" disabled><span class="video-time">0:00 / 0:00</span><button type="button" class="video-speed" data-video-action="speed" aria-label="播放速度" aria-expanded="false">倍速</button><button type="button" data-video-action="mute" aria-label="开启声音" aria-pressed="true">${videoIcon('muted')}</button><button type="button" data-video-action="fullscreen" aria-label="全屏显示">${videoIcon('expand')}</button><div class="video-speed-menu" role="group" aria-label="播放速度" hidden>${videoRates.map(rate=>`<button type="button" data-video-action="rate" data-rate="${rate}" aria-pressed="${rate===videoRate}">${rate}x</button>`).join('')}</div></div></div></div>`;
+ return `<div class="video-slot"><div class="video-shell"><button type="button" class="video-load" data-video-src="${escape(src)}" aria-label="全屏播放 @${escape(post.username)} 的归档原视频"><span aria-hidden="true">▶</span><strong>播放原视频</strong><small>点击全屏播放 · 原始画质</small></button><video playsinline preload="none" tabindex="0" role="button" hidden aria-label="点击全屏显示视频" aria-expanded="false"></video><span class="video-loading" role="status" hidden>正在加载…</span><a class="video-download" data-video-action="download" href="${escape(src+(src.includes('?')?'&':'?')+'download=1')}" download aria-label="下载视频" title="下载视频">${videoIcon('download')}</a><span class="video-seek-hint" aria-hidden="true" hidden></span><div class="video-controls" hidden><button type="button" data-video-action="play" aria-label="播放">${videoIcon('play')}</button><input class="video-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="视频播放进度" disabled><span class="video-time">0:00 / 0:00</span><button type="button" class="video-speed" data-video-action="speed" aria-label="播放速度" aria-expanded="false">倍速</button><button type="button" data-video-action="mute" aria-label="开启声音" aria-pressed="true">${videoIcon('muted')}</button><button type="button" data-video-action="fullscreen" aria-label="全屏显示">${videoIcon('expand')}</button><div class="video-speed-menu" role="group" aria-label="播放速度" hidden>${videoRates.map(rate=>`<button type="button" data-video-action="rate" data-rate="${rate}" aria-pressed="${rate===videoRate}">${rate}x</button>`).join('')}</div></div></div></div>`;
 }
 function videoTime(seconds){
  const value=Number.isFinite(seconds)?Math.max(0,Math.floor(seconds)):0;
@@ -221,6 +221,7 @@ $('posts').addEventListener('click',event=>{
  const shell=event.target.closest('.video-shell');if(!shell)return;
  const video=shell.querySelector('video'),button=event.target.closest('[data-video-action]');
  const menuClosed=!event.target.closest('.video-speed-menu,[data-video-action="speed"]')&&setVideoSpeedMenu(shell,false);
+ if(button?.dataset.videoAction==='download')return;
  if(button){
   event.preventDefault();
   switch(button.dataset.videoAction){
@@ -269,7 +270,7 @@ $('posts').addEventListener('pointerdown',event=>{
  const shell=event.target.closest('.video-shell');
  const tapTarget=event.target.closest('video,[data-video-action],[data-video-src]');
  if(shell&&tapTarget&&event.pointerType==='touch')videoTap={target:tapTarget,x:event.clientX,y:event.clientY};
- if(!shell||shell!==expandedVideoShell||event.button!==0||event.target.closest('.video-controls')||(window.visualViewport?.scale||1)>1.01)return;
+ if(!shell||shell!==expandedVideoShell||event.button!==0||event.target.closest('.video-controls,.video-download')||(window.visualViewport?.scale||1)>1.01)return;
  // Capture only after movement so a stationary mouse click still targets the video.
  videoDrag={shell,id:event.pointerId,x:event.clientX,y:event.clientY,dx:0,dy:0,axis:null,seekTime:null,seekStart:0,start:performance.now()};
 });
@@ -348,7 +349,7 @@ document.addEventListener('keydown',event=>{
  if(event.target.matches('video')&&event.key==='ArrowUp'){event.preventDefault();void nextExpandedVideo();return;}
  if(event.target.matches('video')&&event.key==='ArrowDown'){event.preventDefault();collapseExpandedVideo();return;}
  if(event.key==='Tab'){
-  const items=[...expandedVideoShell.querySelectorAll('video,button:not([hidden]),input:not(:disabled)')].filter(el=>el.getClientRects().length);
+  const items=[...expandedVideoShell.querySelectorAll('video,a[href],button:not([hidden]),input:not(:disabled)')].filter(el=>el.getClientRects().length);
   const first=items[0],last=items.at(-1);
   if(event.shiftKey&&(document.activeElement===first||!expandedVideoShell.contains(document.activeElement))){event.preventDefault();last?.focus();}
   else if(!event.shiftKey&&(document.activeElement===last||!expandedVideoShell.contains(document.activeElement))){event.preventDefault();first?.focus();}

@@ -199,6 +199,13 @@ func TestVideoFullscreenControlsBrowser(t *testing.T) {
 			if !eval(`(()=>{const r=v.getBoundingClientRect(),controls=document.querySelector('.video-controls').getBoundingClientRect();return Math.abs(r.width-innerWidth)<2 && Math.abs(r.height-innerHeight)<2 && controls.left>=0 && controls.right<=innerWidth && v.currentTime===window.savedTime && v.paused && v.src===window.originalSource && getComputedStyle(document.querySelector('.video-seek')).backgroundColor==='rgba(0, 0, 0, 0)'})()`) {
 				t.Fatalf("fallback layout/progress at %d %s", width, theme)
 			}
+			// The download link is a real same-origin attachment and leaves the player alone.
+			eval(`(()=>{window.downloadClicks=0;const link=expandedVideoShell.querySelector('.video-download');link.onclick=()=>{downloadClicks++;};document.addEventListener('click',e=>{if(e.target.closest('.video-download')){window.downloadBlocked=e.defaultPrevented;e.preventDefault();}},{once:true});return true})()`)
+			click(".video-download")
+			wait(`downloadClicks===1`)
+			if !eval(`(()=>{const link=expandedVideoShell.querySelector('.video-download'),r=link.getBoundingClientRect();return !downloadBlocked && link.href===v.src+'&download=1' && r.right<=innerWidth && r.right>innerWidth-40 && r.top<40 && v.paused})()`) {
+				t.Fatal("download control was blocked, misplaced or affected playback")
+			}
 			if dir := os.Getenv("XM_UI_SCREENSHOT_DIR"); dir != "" {
 				shot, err := chromedp.Run(browser, chromedp.CaptureScreenshot())
 				if err != nil {
