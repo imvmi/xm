@@ -128,7 +128,7 @@ func TestMixedMediaGridBrowser(t *testing.T) {
 			t.Fatal("fullscreen clipped to tile or missing controls", width)
 		}
 		eval(`(()=>{collapseExpandedVideo();return true})()`)
-		if !eval(`(()=>{const s=grid.querySelector('.video-shell'),r=s.getBoundingClientRect(),controls=[...s.querySelectorAll('.video-controls button')].filter(b=>getComputedStyle(b).display!=='none');return Math.abs(grid.getBoundingClientRect().height-gridHeight)<1&&controls.length===2&&controls.every(b=>{const c=b.getBoundingClientRect();return c.left>=r.left&&c.right<=r.right+1})})()`) {
+		if !eval(`(()=>{const s=grid.querySelector('.video-shell'),r=s.getBoundingClientRect(),controls=[...s.querySelectorAll('.video-controls button')].filter(b=>b.getClientRects().length);return Math.abs(grid.getBoundingClientRect().height-gridHeight)<1&&controls.length===2&&controls.every(b=>{const c=b.getBoundingClientRect();return c.left>=r.left&&c.right<=r.right+1})})()`) {
 			t.Fatal("inline playback controls overflow", width)
 		}
 		eval(`(()=>{releaseTimelineMedia();document.querySelector('#posts>[data-post-id="302"] .media-button').click();return true})()`)

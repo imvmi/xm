@@ -9,10 +9,10 @@ function fixture(){
  const element=()=>({dataset:{},attributes:{},style:{},hidden:false,innerHTML:'',textContent:'',
   classList:{values:new Set(),add(v){this.values.add(v)},remove(v){this.values.delete(v)},contains(v){return this.values.has(v)}},
   setAttribute(k,v){this.attributes[k]=v},removeAttribute(k){delete this.attributes[k]},focus(){}});
- const strong=element(),small=element(),controls=element(),play=element(),mute=element(),full=element(),seek=element(),time=element(),loading=element();
+ const strong=element(),small=element(),controls=element(),play=element(),mute=element(),full=element(),seek=element(),time=element(),loading=element(),speed=element(),hint=element(),menu=Object.assign(element(),{hidden:true,querySelectorAll:()=>[],contains:()=>false});
  const video=Object.assign(element(),{hidden:true,isConnected:true,muted:false,volume:1,paused:true,ended:false,duration:100,currentTime:0,readyState:4,src:'',pauses:0,loads:0,getAttribute(k){return k==='src'?this.src:this.attributes[k]},removeAttribute(k){if(k==='src')this.src='';else delete this.attributes[k]},pause(){this.pauses++;this.paused=true},load(){this.loads++},play(){this.paused=false;return new Promise((resolve,reject)=>plays.push({resolve,reject,muted:this.muted}))},closest(q){return q==='.video-shell'?shell:q==='.video-slot'?slot:null}});
  const button=Object.assign(element(),{dataset:{videoSrc:'/media/100/asset?v=hash'},closest(){return shell},querySelector(q){return q==='strong'?strong:small}});
- const shell=Object.assign(element(),{querySelector(q){return {'video':video,'[data-video-src]':button,'.video-controls':controls,'[data-video-action="play"]':play,'[data-video-action="mute"]':mute,'[data-video-action="fullscreen"]':full,'.video-seek':seek,'.video-time':time,'.video-loading':loading}[q]}});
+ const shell=Object.assign(element(),{querySelector(q){return {'video':video,'[data-video-src]':button,'.video-controls':controls,'[data-video-action="play"]':play,'[data-video-action="mute"]':mute,'[data-video-action="fullscreen"]':full,'.video-seek':seek,'.video-time':time,'.video-loading':loading,'[data-video-action="speed"]':speed,'.video-seek-hint':hint,'.video-speed-menu':menu}[q]}});
  const slot={isConnected:true,getBoundingClientRect:()=>({top:100}),querySelector:()=>video};
  const IntersectionObserver=class{constructor(callback){this.callback=callback;observers.push(this)}observe(){}unobserve(){}disconnect(){}};
  const document={body:{style:{overflow:'auto'}},querySelectorAll:()=>video.src?[video]:[],addEventListener:(k,fn)=>documentEvents[k]=fn,fullscreenEnabled:false,fullscreenElement:null,exitFullscreen(){this.fullscreenElement=null;return Promise.resolve()}};
@@ -20,7 +20,7 @@ function fixture(){
  vm.runInContext(source.slice(source.indexOf('function defaultVideoMuted()'),source.indexOf('function displayPostText(')),ctx);
  Object.assign(ctx,{requestVideoPrefetch(){},clearVideoPrefetch(){},resetVideoPrefetch(){},claimVideoPrefetch(video){vm.runInContext('timelinePreloadedVideos.delete(testVideo)',Object.assign(ctx,{testVideo:video}));delete video.dataset.prefetch},observeTimelineEnd(){},prefetchedVideo:null,videoPrefetchOwner:null});
  vm.runInContext(fs.readFileSync(path.join(__dirname,'../static/video.js'),'utf8'),ctx);
- return {ctx,state,observers,slot,video,button,shell,controls,play,mute,full,seek,document,plays,strong,small,events,postEvents,documentEvents,notices};
+ return {ctx,state,observers,slot,video,button,shell,controls,play,mute,full,seek,speed,menu,document,plays,strong,small,events,postEvents,documentEvents,notices};
 }
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 test('media renders original versioned images and videos without src or posters',()=>{
@@ -221,4 +221,23 @@ test('unfinished media distinguishes permanent failures and escapes the diagnost
  assert.match(html,/图片等待下载/);
  assert.match(html,/&lt;error&gt;/);
  assert.doesNotMatch(html,/<error>/);
+});
+test('playback speed applies to the current and later videos',()=>{
+ const f=fixture();f.ctx.startTimelineVideo(f.button);assert.equal(f.video.playbackRate,1);assert.equal(f.speed.textContent,'倍速');
+ f.ctx.setVideoRate(1.5);assert.equal(f.video.playbackRate,1.5);assert.equal(f.video.defaultPlaybackRate,1.5);assert.equal(f.speed.textContent,'1.5x');
+ f.ctx.setVideoRate(9);assert.equal(f.video.playbackRate,1.5);
+ f.ctx.releaseTimelineMedia();f.video.playbackRate=1;f.ctx.startTimelineVideo(f.button);assert.equal(f.video.playbackRate,1.5);
+});
+test('swipe seeking spans short videos, stays precise on long ones and clamps',()=>{
+ const {videoSwipeTime}=fixture().ctx;
+ assert.equal(videoSwipeTime(10,200,400,60),40);
+ assert.equal(videoSwipeTime(100,200,400,300),160);
+ assert.equal(videoSwipeTime(1000,-200,400,3600),550);
+ assert.equal(videoSwipeTime(10,-400,400,60),0);
+ assert.equal(videoSwipeTime(50,400,400,60),60);
+});
+test('seeking back from the end resumes, while a paused video stays paused',()=>{
+ const f=fixture();f.ctx.startTimelineVideo(f.button);const plays=f.plays.length;
+ f.video.paused=true;f.ctx.seekVideo(f.video,30);assert.equal(f.video.currentTime,30);assert.equal(f.plays.length,plays);
+ f.video.ended=true;f.ctx.seekVideo(f.video,20);assert.equal(f.plays.length,plays+1);
 });
