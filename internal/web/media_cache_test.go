@@ -236,3 +236,20 @@ func TestRemoteMediaPrivateCacheAndColdVideoRanges(t *testing.T) {
 		failing.Store(false)
 	}
 }
+
+func TestMediaDownloadDisposition(t *testing.T) {
+	a := testApp(t)
+	b := login(t, a)
+	hash := seedCachedMedia(t, a, "200", "video", ".mp4", []byte("0123456789"))
+	path := "/media/200/asset?v=" + hash
+	if got := cachedMediaRequest(a, b, "GET", path, nil).Header().Get("Content-Disposition"); got != "inline" {
+		t.Fatalf("playback disposition %q", got)
+	}
+	w := cachedMediaRequest(a, b, "GET", path+"&download=1", nil)
+	if got := w.Header().Get("Content-Disposition"); w.Code != 200 || w.Body.String() != "0123456789" || got != "attachment; filename=alice_200_asset.mp4" {
+		t.Fatalf("download %d %q", w.Code, got)
+	}
+	if w = cachedMediaRequest(a, nil, "GET", path+"&download=1", nil); w.Code != 401 {
+		t.Fatalf("anonymous download %d", w.Code)
+	}
+}

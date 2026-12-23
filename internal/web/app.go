@@ -1313,7 +1313,7 @@ func (a *App) media(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", mime.TypeByExtension(ext))
-	w.Header().Set("Content-Disposition", "inline")
+	w.Header().Set("Content-Disposition", a.mediaDisposition(r, ext))
 	a.setMediaCache(w, r, hash, ext)
 	http.ServeContent(w, r, filepath.Base(path), st.ModTime(), f)
 }

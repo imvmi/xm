@@ -3,7 +3,9 @@ package web
 import (
 	"encoding/hex"
 	"fmt"
+	"mime"
 	"net/http"
+	"regexp"
 	"strings"
 )
 
@@ -33,6 +35,23 @@ func setPrivateCache(w http.ResponseWriter, etag string, seconds int) {
 	} else {
 		w.Header().Set("Cache-Control", "private, no-cache")
 	}
+}
+
+var unsafeFilename = regexp.MustCompile(`[^A-Za-z0-9_-]+`)
+
+// mediaDisposition keeps media inline unless the page asks to save it, in which
+// case the file is named after its author and post.
+func (a *App) mediaDisposition(r *http.Request, ext string) string {
+	if r.URL.Query().Get("download") != "1" {
+		return "inline"
+	}
+	post, asset := r.PathValue("post"), r.PathValue("asset")
+	name := post + "_" + asset
+	var username string
+	if a.store.DB.QueryRow("SELECT username FROM posts WHERE id=?", post).Scan(&username) == nil && username != "" {
+		name = username + "_" + name
+	}
+	return mime.FormatMediaType("attachment", map[string]string{"filename": unsafeFilename.ReplaceAllString(name, "_") + ext})
 }
 
 func (a *App) setMediaCache(w http.ResponseWriter, r *http.Request, hash, ext string) {

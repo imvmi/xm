@@ -1,6 +1,8 @@
 'use strict';
 let videoPlayRequest=0,expandedVideoShell=null,videoFullscreenRequest=0,videoPageOverflow='';
 let videoDrag=null,videoTap=null,videoSwipePending=false,videoSuppressClick=false;
+const videoRates=[.5,.75,1,1.25,1.5,2,3];
+let videoRate=1;
 let timelineAutoVideo=null,timelineVideoSlots=new Map(),timelineVideoBlocked=new WeakSet();
 let timelineNearbySlots=new Set(),timelinePreloadedVideos=new Set(),timelinePreloadFailed=new WeakSet();
 const timelinePreloadObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>{
@@ -56,16 +58,46 @@ function syncTimelineAutoplay(){
  else startTimelineVideo(next.closest('.video-shell').querySelector('[data-video-src]'),true);
 }
 function videoIcon(name){
- const paths={play:'<path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/>',pause:'<path d="M7 5h4v14H7zm6 0h4v14h-4z" fill="currentColor" stroke="none"/>',muted:'<path d="M11 5 6 9H3v6h3l5 4zM16 9l6 6m0-6-6 6"/>',sound:'<path d="M11 5 6 9H3v6h3l5 4zM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',expand:'<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>',collapse:'<path d="M3 9h6V3m12 6h-6V3M9 21v-6H3m12 6v-6h6"/>'};
+ const paths={play:'<path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/>',pause:'<path d="M7 5h4v14H7zm6 0h4v14h-4z" fill="currentColor" stroke="none"/>',muted:'<path d="M11 5 6 9H3v6h3l5 4zM16 9l6 6m0-6-6 6"/>',sound:'<path d="M11 5 6 9H3v6h3l5 4zM15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',expand:'<path d="M9 3H3v6m12-6h6v6M3 15v6h6m12-6v6h-6"/>',download:'<path d="M12 3v12m-5-5 5 5 5-5M4 20h16"/>',collapse:'<path d="M3 9h6V3m12 6h-6V3M9 21v-6H3m12 6v-6h6"/>'};
  return `<svg viewBox="0 0 24 24" aria-hidden="true">${paths[name]||paths.play}</svg>`;
 }
 function videoHTML(post,src){
- return `<div class="video-slot"><div class="video-shell"><button type="button" class="video-load" data-video-src="${escape(src)}" aria-label="全屏播放 @${escape(post.username)} 的归档原视频"><span aria-hidden="true">▶</span><strong>播放原视频</strong><small>点击全屏播放 · 原始画质</small></button><video playsinline preload="none" tabindex="0" role="button" hidden aria-label="点击全屏显示视频" aria-expanded="false"></video><span class="video-loading" role="status" hidden>正在加载…</span><div class="video-controls" hidden><button type="button" data-video-action="play" aria-label="播放">${videoIcon('play')}</button><input class="video-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="视频播放进度" disabled><span class="video-time">0:00 / 0:00</span><button type="button" data-video-action="mute" aria-label="开启声音" aria-pressed="true">${videoIcon('muted')}</button><button type="button" data-video-action="fullscreen" aria-label="全屏显示">${videoIcon('expand')}</button></div></div></div>`;
+ return `<div class="video-slot"><div class="video-shell"><button type="button" class="video-load" data-video-src="${escape(src)}" aria-label="全屏播放 @${escape(post.username)} 的归档原视频"><span aria-hidden="true">▶</span><strong>播放原视频</strong><small>点击全屏播放 · 原始画质</small></button><video playsinline preload="none" tabindex="0" role="button" hidden aria-label="点击全屏显示视频" aria-expanded="false"></video><span class="video-loading" role="status" hidden>正在加载…</span><a class="media-download" data-video-action="download" href="${escape(src+(src.includes('?')?'&':'?')+'download=1')}" download aria-label="下载视频" title="下载视频">${videoIcon('download')}</a><span class="video-seek-hint" aria-hidden="true" hidden></span><div class="video-controls" hidden><button type="button" data-video-action="play" aria-label="播放">${videoIcon('play')}</button><input class="video-seek" type="range" min="0" max="1000" step="1" value="0" aria-label="视频播放进度" disabled><span class="video-time">0:00 / 0:00</span><button type="button" class="video-speed" data-video-action="speed" aria-label="播放速度" aria-expanded="false">倍速</button><button type="button" data-video-action="mute" aria-label="开启声音" aria-pressed="true">${videoIcon('muted')}</button><button type="button" data-video-action="fullscreen" aria-label="全屏显示">${videoIcon('expand')}</button><div class="video-speed-menu" role="group" aria-label="播放速度" hidden>${videoRates.map(rate=>`<button type="button" data-video-action="rate" data-rate="${rate}" aria-pressed="${rate===videoRate}">${rate}x</button>`).join('')}</div></div></div></div>`;
 }
 function videoTime(seconds){
  const value=Number.isFinite(seconds)?Math.max(0,Math.floor(seconds)):0;
  const hours=Math.floor(value/3600),minutes=Math.floor(value/60)%60;
  return (hours?hours+':'+String(minutes).padStart(2,'0'):Math.floor(value/60))+':'+String(value%60).padStart(2,'0');
+}
+function applyVideoRate(video){
+ // load() restores playbackRate from defaultPlaybackRate, so keep both in step.
+ video.defaultPlaybackRate=videoRate;video.playbackRate=videoRate;
+}
+function setVideoRate(rate){
+ if(!videoRates.includes(rate))return;
+ videoRate=rate;
+ for(const video of document.querySelectorAll('#posts video[src]')){applyVideoRate(video);syncVideoControls(video);}
+}
+function setVideoSpeedMenu(shell,open){
+ const menu=shell?.querySelector('.video-speed-menu');if(!menu||menu.hidden===!open)return false;
+ menu.hidden=!open;
+ const button=shell.querySelector('[data-video-action="speed"]');button.setAttribute('aria-expanded',String(open));
+ if(open)for(const item of menu.querySelectorAll('[data-rate]'))item.setAttribute('aria-pressed',String(Number(item.dataset.rate)===videoRate));
+ else if(menu.contains(document.activeElement))button.focus({preventScroll:true});
+ return true;
+}
+// A full-width swipe covers a short video entirely, but stays precise on long ones.
+function videoSwipeTime(start,dx,width,duration){
+ const span=Math.min(duration,Math.max(120,duration/4));
+ return Math.min(duration,Math.max(0,start+dx/Math.max(1,width)*span));
+}
+function seekVideo(video,time){
+ if(!Number.isFinite(video.duration)||video.duration<=0)return;
+ const ended=video.ended;
+ video.currentTime=Math.min(video.duration,Math.max(0,time));
+ // Seeking back from the end continues playback, as the finished video was not paused by the user.
+ if(ended&&video.currentTime<video.duration){timelineVideoBlocked.delete(video);playTimelineVideo(video);}
+ syncVideoControls(video);
 }
 function syncVideoControls(video){
  const shell=video.closest('.video-shell');if(!shell)return;
@@ -75,21 +107,29 @@ function syncVideoControls(video){
  play.innerHTML=videoIcon(paused?'play':'pause');play.setAttribute('aria-label',paused?'播放':'暂停');
  const muted=video.muted||video.volume===0,mute=shell.querySelector('[data-video-action="mute"]');
  mute.innerHTML=videoIcon(muted?'muted':'sound');mute.setAttribute('aria-label',muted?'开启声音':'静音');mute.setAttribute('aria-pressed',String(muted));
+ const speed=shell.querySelector('[data-video-action="speed"]');
+ speed.textContent=videoRate===1?'倍速':videoRate+'x';speed.setAttribute('aria-label',`播放速度，当前 ${videoRate} 倍`);
  const seek=shell.querySelector('.video-seek'),duration=video.duration;
+ const seeking=videoDrag?.shell===shell&&videoDrag.seekTime!=null,position=seeking?videoDrag.seekTime:video.currentTime;
  seek.disabled=!Number.isFinite(duration)||duration<=0;
- seek.value=seek.disabled?0:Math.round(video.currentTime/duration*1000);
- shell.querySelector('.video-time').textContent=videoTime(video.currentTime)+' / '+videoTime(duration);
+ seek.value=seek.disabled?0:Math.round(position/duration*1000);
+ shell.querySelector('.video-time').textContent=videoTime(position)+' / '+videoTime(duration);
+ const hint=shell.querySelector('.video-seek-hint');hint.hidden=!seeking;
+ if(seeking){
+  const delta=Math.round(position-videoDrag.seekStart);
+  hint.textContent=`${videoTime(position)} / ${videoTime(duration)}（${delta<0?'−':'+'}${Math.abs(delta)} 秒）`;
+ }
  const loading=shell.querySelector('.video-loading'),navigating=videoSwipePending&&shell===expandedVideoShell;
  loading.textContent=navigating?'正在查找下一条视频…':'正在加载…';
- loading.hidden=!navigating&&(!loaded||paused||video.readyState>=3);
+ loading.hidden=seeking||!navigating&&(!loaded||paused||video.readyState>=3);
  const expanded=shell===expandedVideoShell,full=shell.querySelector('[data-video-action="fullscreen"]');
  full.innerHTML=videoIcon(expanded?'collapse':'expand');full.setAttribute('aria-label',expanded?'返回时间线内嵌视频':'全屏显示');
- video.setAttribute('aria-label',expanded?`${paused?'点击继续播放':'点击暂停'}；上滑观看下一条，右滑或下滑返回时间线`:'点击全屏显示视频');video.setAttribute('aria-expanded',String(expanded));
+ video.setAttribute('aria-label',expanded?`${paused?'点击继续播放':'点击暂停'}；左右滑动调整进度，上滑观看下一条，下滑返回时间线`:'点击全屏显示视频');video.setAttribute('aria-expanded',String(expanded));
 }
 function collapseExpandedVideo(restoreFocus=true,keepPrefetch=null){
  clearVideoPrefetch(keepPrefetch);videoPrefetchOwner=null;
  const shell=expandedVideoShell;if(!shell)return;
- resetVideoDrag();videoTap=null;videoSwipePending=false;
+ resetVideoDrag();videoTap=null;videoSwipePending=false;setVideoSpeedMenu(shell,false);
  expandedVideoShell=null;videoFullscreenRequest++;
  shell.classList.remove('video-expanded');shell.removeAttribute('role');shell.removeAttribute('aria-modal');shell.removeAttribute('aria-label');delete shell.dataset.nativeFullscreen;
  document.body.style.overflow=videoPageOverflow;
@@ -144,6 +184,7 @@ function releaseTimelineMedia(){
  timelinePreloadObserver?.disconnect();timelineNearbySlots.clear();timelinePreloadFailed=new WeakSet();
 }
 function playTimelineVideo(video,automatic=false){
+ applyVideoRate(video);
  const request=video.dataset.playRequest=String(++videoPlayRequest);
  video.play().catch(err=>{
   if(!video.isConnected||video.dataset.playRequest!==request||!video.getAttribute('src')||err.name==='AbortError')return;
@@ -179,22 +220,26 @@ $('posts').addEventListener('click',event=>{
  const load=event.target.closest('[data-video-src]');if(load){event.preventDefault();startTimelineVideo(load);return;}
  const shell=event.target.closest('.video-shell');if(!shell)return;
  const video=shell.querySelector('video'),button=event.target.closest('[data-video-action]');
+ const menuClosed=!event.target.closest('.video-speed-menu,[data-video-action="speed"]')&&setVideoSpeedMenu(shell,false);
+ if(button?.dataset.videoAction==='download')return;
  if(button){
   event.preventDefault();
   switch(button.dataset.videoAction){
    case 'play':toggleTimelinePlayback(video);break;
    case 'mute':video.muted=!(video.muted||video.volume===0);if(!video.muted&&video.volume===0)video.volume=1;break;
+   case 'speed':setVideoSpeedMenu(shell,shell.querySelector('.video-speed-menu').hidden);break;
+   case 'rate':setVideoRate(Number(button.dataset.rate));setVideoSpeedMenu(shell,false);break;
    case 'fullscreen':toggleVideoFullscreen(video);break;
   }
   syncVideoControls(video);return;
  }
- if(event.target===video&&!videoSuppressClick)activateTimelineVideo(video);
+ if(event.target===video&&!videoSuppressClick&&!menuClosed)activateTimelineVideo(video);
 });
 function resetVideoDrag(){
  const drag=videoDrag;videoDrag=null;
  if(drag&&drag.shell.hasPointerCapture(drag.id))drag.shell.releasePointerCapture(drag.id);
  const video=expandedVideoShell?.querySelector('video');
- if(video)video.style.transform='';
+ if(video){video.style.transform='';if(drag?.seekTime!=null)syncVideoControls(video);}
 }
 async function nextExpandedVideo(automatic=false){
  if(videoSwipePending||!expandedVideoShell)return;
@@ -225,9 +270,9 @@ $('posts').addEventListener('pointerdown',event=>{
  const shell=event.target.closest('.video-shell');
  const tapTarget=event.target.closest('video,[data-video-action],[data-video-src]');
  if(shell&&tapTarget&&event.pointerType==='touch')videoTap={target:tapTarget,x:event.clientX,y:event.clientY};
- if(!shell||shell!==expandedVideoShell||event.button!==0||event.target.closest('.video-controls')||(window.visualViewport?.scale||1)>1.01)return;
+ if(!shell||shell!==expandedVideoShell||event.button!==0||event.target.closest('.video-controls,.media-download')||(window.visualViewport?.scale||1)>1.01)return;
  // Capture only after movement so a stationary mouse click still targets the video.
- videoDrag={shell,id:event.pointerId,x:event.clientX,y:event.clientY,dx:0,dy:0,axis:null,start:performance.now()};
+ videoDrag={shell,id:event.pointerId,x:event.clientX,y:event.clientY,dx:0,dy:0,axis:null,seekTime:null,seekStart:0,start:performance.now()};
 });
 $('posts').addEventListener('pointermove',event=>{
  if(videoTap&&Math.max(Math.abs(event.clientX-videoTap.x),Math.abs(event.clientY-videoTap.y))>8)videoTap=null;
@@ -235,18 +280,24 @@ $('posts').addEventListener('pointermove',event=>{
  const dx=event.clientX-drag.x,dy=event.clientY-drag.y;
  if(!drag.axis){if(Math.max(Math.abs(dx),Math.abs(dy))<8)return;drag.axis=Math.abs(dy)>Math.abs(dx)?'vertical':'horizontal';drag.shell.setPointerCapture(event.pointerId);}
  drag.dx=dx;drag.dy=dy;videoSuppressClick=true;
- drag.shell.querySelector('video').style.transform=drag.axis==='vertical'?`translate3d(0,${dy}px,0)`:`translate3d(${Math.max(0,dx)}px,0,0)`;
+ const video=drag.shell.querySelector('video');
+ if(drag.axis==='vertical'){video.style.transform=`translate3d(0,${dy}px,0)`;return;}
+ if(!Number.isFinite(video.duration)||video.duration<=0)return;
+ // Preview only; the video seeks once on release so remote files are not requested repeatedly.
+ if(drag.seekTime===null){drag.seekStart=video.currentTime;drag.seekX=drag.x+Math.sign(dx)*8;}
+ drag.seekTime=videoSwipeTime(drag.seekStart,event.clientX-drag.seekX,drag.shell.clientWidth,video.duration);
+ syncVideoControls(video);
 });
 $('posts').addEventListener('pointerup',event=>{
  const drag=videoDrag;if(!drag||drag.id!==event.pointerId)return;
  resetVideoDrag();
- const right=drag.axis==='horizontal'&&drag.dx>0;
- if(drag.axis!=='vertical'&&!right)return;
- const distance=right?drag.dx:Math.abs(drag.dy),size=right?drag.shell.clientWidth:drag.shell.clientHeight,threshold=Math.min(160,Math.max(80,size*.18));
+ if(drag.axis==='horizontal'){if(drag.seekTime!==null)seekVideo(drag.shell.querySelector('video'),drag.seekTime);return;}
+ if(drag.axis!=='vertical')return;
+ const distance=Math.abs(drag.dy),threshold=Math.min(160,Math.max(80,drag.shell.clientHeight*.18));
  if(distance>threshold||(distance>48&&performance.now()-drag.start<220)){
   // Complete touchend before changing the touched element's fullscreen layout.
   const request=videoFullscreenRequest;
-  setTimeout(()=>{if(expandedVideoShell===drag.shell&&videoFullscreenRequest===request){if(right||drag.dy>0)collapseExpandedVideo();else void nextExpandedVideo();}},0);
+  setTimeout(()=>{if(expandedVideoShell===drag.shell&&videoFullscreenRequest===request){if(drag.dy>0)collapseExpandedVideo();else void nextExpandedVideo();}},0);
  }
 });
 $('posts').addEventListener('pointercancel',()=>{videoTap=null;resetVideoDrag();});
@@ -281,6 +332,11 @@ $('posts').addEventListener('error',event=>{if(event.target.dataset.prefetch==='
 $('posts').addEventListener('keydown',event=>{
  if(event.target.matches('video')&&(event.key==='Enter'||event.key===' ')){event.preventDefault();if(!event.repeat)activateTimelineVideo(event.target);}
 });
+document.addEventListener('pointerdown',event=>{
+ for(const menu of document.querySelectorAll('#posts .video-speed-menu:not([hidden])')){
+  const shell=menu.closest('.video-shell');if(!shell.contains(event.target))setVideoSpeedMenu(shell,false);
+ }
+});
 document.addEventListener('fullscreenchange',()=>{
  if(!expandedVideoShell)return;
  if(document.fullscreenElement===expandedVideoShell)expandedVideoShell.dataset.nativeFullscreen='true';
@@ -288,11 +344,12 @@ document.addEventListener('fullscreenchange',()=>{
 });
 document.addEventListener('keydown',event=>{
  if(!expandedVideoShell)return;
- if(event.key==='Escape'){event.preventDefault();collapseExpandedVideo();return;}
+ if(event.key==='Escape'){event.preventDefault();if(!setVideoSpeedMenu(expandedVideoShell,false))collapseExpandedVideo();return;}
+ if(event.target.matches('video')&&(event.key==='ArrowLeft'||event.key==='ArrowRight')){event.preventDefault();seekVideo(event.target,event.target.currentTime+(event.key==='ArrowLeft'?-5:5));return;}
  if(event.target.matches('video')&&event.key==='ArrowUp'){event.preventDefault();void nextExpandedVideo();return;}
  if(event.target.matches('video')&&event.key==='ArrowDown'){event.preventDefault();collapseExpandedVideo();return;}
  if(event.key==='Tab'){
-  const items=[...expandedVideoShell.querySelectorAll('video,button:not([hidden]),input:not(:disabled)')].filter(el=>el.getClientRects().length);
+  const items=[...expandedVideoShell.querySelectorAll('video,a[href],button:not([hidden]),input:not(:disabled)')].filter(el=>el.getClientRects().length);
   const first=items[0],last=items.at(-1);
   if(event.shiftKey&&(document.activeElement===first||!expandedVideoShell.contains(document.activeElement))){event.preventDefault();last?.focus();}
   else if(!event.shiftKey&&(document.activeElement===last||!expandedVideoShell.contains(document.activeElement))){event.preventDefault();first?.focus();}

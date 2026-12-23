@@ -128,13 +128,17 @@ func TestMixedMediaGridBrowser(t *testing.T) {
 			t.Fatal("fullscreen clipped to tile or missing controls", width)
 		}
 		eval(`(()=>{collapseExpandedVideo();return true})()`)
-		if !eval(`(()=>{const s=grid.querySelector('.video-shell'),r=s.getBoundingClientRect(),controls=[...s.querySelectorAll('.video-controls button')].filter(b=>getComputedStyle(b).display!=='none');return Math.abs(grid.getBoundingClientRect().height-gridHeight)<1&&controls.length===2&&controls.every(b=>{const c=b.getBoundingClientRect();return c.left>=r.left&&c.right<=r.right+1})})()`) {
+		if !eval(`(()=>{const s=grid.querySelector('.video-shell'),r=s.getBoundingClientRect(),controls=[...s.querySelectorAll('.video-controls button')].filter(b=>b.getClientRects().length);return Math.abs(grid.getBoundingClientRect().height-gridHeight)<1&&controls.length===2&&controls.every(b=>{const c=b.getBoundingClientRect();return c.left>=r.left&&c.right<=r.right+1})})()`) {
 			t.Fatal("inline playback controls overflow", width)
 		}
 		eval(`(()=>{releaseTimelineMedia();document.querySelector('#posts>[data-post-id="302"] .media-button').click();return true})()`)
 		wait(`$('image-dialog').open&&$('large-image').complete&&$('large-image').naturalWidth>0`)
 		if !eval(`[...document.querySelectorAll('#posts>[data-post-id="302"] [data-image]')].every(b=>imageGallery.includes(b.dataset.image))&&$('large-image').getAttribute('src')===document.querySelector('#posts>[data-post-id="302"] [data-image]').dataset.image&&getComputedStyle($('large-image')).objectFit==='contain'`) {
 			t.Fatal("mixed grid lost original image gallery")
+		}
+		// The download link follows the image on screen.
+		if !eval(`(()=>{const link=$('image-download'),r=link.getBoundingClientRect(),matches=()=>link.href===new URL($('large-image').getAttribute('src')+'&download=1',document.baseURI).href,first=link.href;if(!matches()||r.width<40||r.right>innerWidth||r.top<0||document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('a')!==link)return false;showGalleryImage(imageIndex+1);return matches()&&link.href!==first})()`) {
+			t.Fatal("image download link missing, covered or stale", width)
 		}
 		eval(`(()=>{$('image-dialog').close();return true})()`)
 	}

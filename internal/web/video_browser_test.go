@@ -60,8 +60,6 @@ func TestVideoFullscreenControlsBrowser(t *testing.T) {
 			x, y = 180, 0
 		case "left":
 			x, y = -140, 0
-		case "short":
-			x, y = 24, 0
 		}
 		if touchClicks {
 			for _, kind := range []input.DispatchTouchEventType{input.DispatchTouchEventTypeTouchStart, input.DispatchTouchEventTypeTouchMove, input.DispatchTouchEventTypeTouchEnd} {
@@ -169,7 +167,7 @@ func TestVideoFullscreenControlsBrowser(t *testing.T) {
 	click("video")
 	wait(`v.paused && !!expandedVideoShell && !!document.fullscreenElement`)
 	eval(`(()=>{window.savedTime=v.currentTime;return true})()`)
-	swipe("right")
+	swipe("down")
 	wait(`!document.fullscreenElement && !expandedVideoShell`)
 	if !eval(`v===document.querySelector('video') && v.src===window.originalSource && v.paused && Math.abs(v.currentTime-window.savedTime)<.03 && document.body.style.overflow===''`) {
 		t.Fatal("fullscreen exit reset the video or left scrolling locked")
@@ -201,6 +199,13 @@ func TestVideoFullscreenControlsBrowser(t *testing.T) {
 			if !eval(`(()=>{const r=v.getBoundingClientRect(),controls=document.querySelector('.video-controls').getBoundingClientRect();return Math.abs(r.width-innerWidth)<2 && Math.abs(r.height-innerHeight)<2 && controls.left>=0 && controls.right<=innerWidth && v.currentTime===window.savedTime && v.paused && v.src===window.originalSource && getComputedStyle(document.querySelector('.video-seek')).backgroundColor==='rgba(0, 0, 0, 0)'})()`) {
 				t.Fatalf("fallback layout/progress at %d %s", width, theme)
 			}
+			// The download link is a real same-origin attachment and leaves the player alone.
+			eval(`(()=>{window.downloadClicks=0;const link=expandedVideoShell.querySelector('.media-download');link.onclick=()=>{downloadClicks++;};document.addEventListener('click',e=>{if(e.target.closest('.media-download')){window.downloadBlocked=e.defaultPrevented;e.preventDefault();}},{once:true});return true})()`)
+			click(".media-download")
+			wait(`downloadClicks===1`)
+			if !eval(`(()=>{const link=expandedVideoShell.querySelector('.media-download'),r=link.getBoundingClientRect();return !downloadBlocked && link.href===v.src+'&download=1' && r.right<=innerWidth && r.right>innerWidth-40 && r.top<40 && v.paused})()`) {
+				t.Fatal("download control was blocked, misplaced or affected playback")
+			}
 			if dir := os.Getenv("XM_UI_SCREENSHOT_DIR"); dir != "" {
 				shot, err := chromedp.Run(browser, chromedp.CaptureScreenshot())
 				if err != nil {
@@ -223,17 +228,39 @@ func TestVideoFullscreenControlsBrowser(t *testing.T) {
 			click("video")
 			wait(`v.paused && !!expandedVideoShell`)
 			eval(`(()=>{window.savedTime=v.currentTime;return true})()`)
-			// Left swipes and short drags do not exit or trigger a stray tap.
+			// Horizontal swipes seek without exiting or triggering a stray tap.
+			eval(`(()=>{window.hints=[];window.hintWatch=new MutationObserver(()=>{const h=expandedVideoShell?.querySelector('.video-seek-hint');if(h&&!h.hidden)hints.push(h.textContent)});hintWatch.observe(v.closest('.video-shell'),{subtree:true,attributes:true,childList:true});v.currentTime=0;return true})()`)
+			wait(`!v.seeking && v.currentTime===0`)
+			swipe("right")
+			wait(`!v.seeking && v.currentTime>0`)
+			if !eval(`v.paused && !!expandedVideoShell && v.style.transform==='' && expandedVideoShell.querySelector('.video-seek-hint').hidden`) {
+				t.Fatal("seek gesture toggled playback, moved the video or closed fullscreen")
+			}
+			wait(`hints.some(text=>text.includes('+'))`)
+			eval(`(()=>{hintWatch.disconnect();v.currentTime=v.duration*.9;return true})()`)
+			wait(`!v.seeking`)
+			eval(`(()=>{window.beforeSwipe=v.currentTime;return true})()`)
 			swipe("left")
-			swipe("short")
-			if !eval(`v.paused && !!expandedVideoShell && v.style.transform===''`) {
-				t.Fatal("non-exit gesture toggled playback or closed fullscreen")
+			wait(`!v.seeking && v.currentTime<beforeSwipe`)
+			if !eval(`v.paused && !!expandedVideoShell`) {
+				t.Fatal("left swipe toggled playback or closed fullscreen")
 			}
-			if theme == "dark" {
-				swipe("right")
-			} else {
-				swipe("down")
+			// The speed menu applies immediately, and dismissing it does not toggle playback.
+			click(`[data-video-action="speed"]`)
+			if !eval(`(()=>{const r=expandedVideoShell.querySelector('.video-speed-menu').getBoundingClientRect();return r.width>0 && r.left>=0 && r.right<=innerWidth})()`) {
+				t.Fatalf("speed menu missing or clipped at %d", width)
 			}
+			click("video")
+			if !eval(`v.paused && !!expandedVideoShell && expandedVideoShell.querySelector('.video-speed-menu').hidden`) {
+				t.Fatal("dismissing the speed menu toggled playback")
+			}
+			click(`[data-video-action="speed"]`)
+			click(`[data-rate="1.5"]`)
+			if !eval(`v.playbackRate===1.5 && v.paused && expandedVideoShell.querySelector('.video-speed-menu').hidden && expandedVideoShell.querySelector('.video-speed').textContent==='1.5x'`) {
+				t.Fatal("speed selection was not applied")
+			}
+			eval(`(()=>{window.savedTime=v.currentTime;return true})()`)
+			swipe("down")
 			wait(`!expandedVideoShell`)
 			if !eval(`(()=>{const r=v.getBoundingClientRect();return Math.abs(r.width/r.height-16/9)<.05 && v.paused && v.currentTime===window.savedTime})()`) {
 				t.Fatal("inline video did not return to the reserved slot")
@@ -254,7 +281,7 @@ func TestVideoFullscreenControlsBrowser(t *testing.T) {
 	swipe("up")
 	wait(`!!expandedVideoShell && expandedVideoShell!==v.closest('.video-shell') && state.postIDs.size===25`)
 	wait(`expandedVideoShell.querySelector('video').readyState>=2 && !expandedVideoShell.querySelector('video').paused`)
-	if !eval(`expandedVideoShell.querySelector('video')===preparedVideo && !preparedVideo.dataset.prefetch && !preparedVideo.hidden && v.paused && expandedVideoShell.closest('[data-post-id]').dataset.postId==='100' && document.body.style.overflow==='hidden'`) {
+	if !eval(`preparedVideo.playbackRate===1.5 && expandedVideoShell.querySelector('video')===preparedVideo && !preparedVideo.dataset.prefetch && !preparedVideo.hidden && v.paused && expandedVideoShell.closest('[data-post-id]').dataset.postId==='100' && document.body.style.overflow==='hidden'`) {
 		t.Fatal("next video did not preserve timeline order")
 	}
 	eval(`(()=>{window.lastShell=expandedVideoShell;return true})()`)
