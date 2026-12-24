@@ -30,7 +30,11 @@ async function api(path, method='GET', data, request={}) {
     const body=await res.json().catch(err=>{if(controller.signal.aborted)throw err;return {error:'服务器返回了无法识别的响应'};});
     if(controller.signal.aborted)throw new DOMException('请求已取消','AbortError');
     if(res.status===401&&path!=='/login'){postReadControllers.delete(controller);showLogin();throw new Error('登录已过期，请重新登录');}
-    if(!res.ok)throw new Error(body.error||'操作失败');return body;
+    if(!res.ok)throw new Error(body.error||'操作失败');
+    // Kept lists may no longer match the archive; own bookmark and excerpt
+    // changes are applied to them directly.
+    if(method!=='GET'&&!/\/(?:bookmark|excerpt)$/.test(path)&&typeof expireTimelineSnapshots==='function')expireTimelineSnapshots();
+    return body;
   }catch(err){
     if(timedOut){const timeoutError=new Error('请求超时，请稍后重试');timeoutError.name='TimeoutError';throw timeoutError;}
     if(controller.signal.aborted)throw new DOMException('请求已取消','AbortError');
@@ -44,6 +48,8 @@ function showLogin() {
   if(typeof cancelTimelineSwipe==='function')cancelTimelineSwipe();
   if(typeof cancelTimelinePull==='function')cancelTimelinePull();
   cancelPostReads();
+  if(typeof clearTimelineSnapshots==='function')clearTimelineSnapshots();
+  state.postsQuery='';
   if(typeof cancelIdentityRefresh==='function')cancelIdentityRefresh();
   cancelBrowserDiagnostic();
   if(typeof resetStorageCredentialSecrets==='function')resetStorageCredentialSecrets();
@@ -111,6 +117,7 @@ async function navigate() {
   if(typeof cancelTimelineSwipe==='function')cancelTimelineSwipe();
   if(typeof cancelTimelinePull==='function')cancelTimelinePull();
   cancelPostReads();
+  if(state.authenticated)saveTimelineEntry();
   if(typeof resetPostThread==='function')resetPostThread();
   if(!state.authenticated)return;
   releaseTimelineMedia();
@@ -120,11 +127,12 @@ async function navigate() {
   let next=location.hash.slice(1);const credentialsTab=next==='settings/credentials';if(credentialsTab)next='settings';
   if(typeof clearAPISecret==='function'&&next!=='settings')clearAPISecret();
   if(typeof resetStorageCredentialSecrets==='function'&&next!=='settings')resetStorageCredentialSecrets();
-  if(['accounts','archive','monitors'].includes(next)){next='archive';if(location.hash!=='#accounts')history.replaceState(null,'','#accounts');}
+  if(['accounts','archive','monitors'].includes(next)){next='archive';if(location.hash!=='#accounts')history.replaceState(history.state,'','#accounts');}
   const match=/^user\/([A-Za-z0-9_]{1,15})$/.exec(next);
   const postMatch=/^post\/(\d{1,64})$/.exec(next);state.focusPost=postMatch?postMatch[1]:'';
   state.view=match?'user':titles[next]&&next!=='user'?next:'home';
   if(state.view!=='settings')cancelBrowserDiagnostic();
+  const saved=enterTimelineEntry();
   accountRestoring=state.view==='archive';
   for(const name of Object.keys(titles))$('view-'+name).hidden=name!==state.view;
   for(const a of document.querySelectorAll('[data-view]')){const active=a.dataset.view===(state.view==='user'?'archive':state.view);a.classList.toggle('active',active);if(active)a.setAttribute('aria-current','page');else a.removeAttribute('aria-current');}window.scrollTo({top:0,behavior:'instant'});
@@ -151,22 +159,21 @@ async function navigate() {
     }
   }
   else if(state.view==='home') {
-    state.target='';state.timelineTab=state.homeTimelineTab||'';$('search').value='';$('kind-filter').value='';
+    state.target='';if(saved)state.homeTimelineTab=saved.tab;state.timelineTab=state.homeTimelineTab||'';$('search').value=saved?.search||'';$('kind-filter').value=saved?.kind||'';
     $('home-feed').append($('timeline-panel'));syncTabs();
     $('kind-filter').querySelector('option[value="text"]').disabled=false;
-    await refreshPosts();
-    if(request===state.navRequest&&state.focusPost&&typeof loadPostThread==='function')await loadPostThread(state.focusPost,request);
+    if(saved)await restoreTimeline(saved,request);
+    else{await refreshPosts();if(request===state.navRequest&&state.focusPost)await loadPostThread(state.focusPost,request);}
   }
   else if(state.view==='user') {
     document.querySelector('#view-user .profile-feed').append($('timeline-panel'));$('timeline-panel').setAttribute('role','tabpanel');$('timeline-panel').removeAttribute('aria-label');
-    state.target=match[1].toLowerCase();state.offset=0;state.timelineTab='posts';$('search').value='';$('kind-filter').value='';
+    state.target=match[1].toLowerCase();state.offset=0;state.timelineTab=saved?.tab||'posts';$('search').value=saved?.search||'';$('kind-filter').value=saved?.kind||'';
     $('posts').replaceChildren();$('profile-header').replaceChildren();$('profile-top-name').textContent='@'+state.target;$('profile-top-count').textContent='正在读取档案…';
-    await refreshUsers(state.target);if(request!==state.navRequest)return;renderProfile();syncTabs();await refreshPosts();
+    await refreshUsers(state.target);if(request!==state.navRequest)return;renderProfile();syncTabs();if(saved)await restoreTimeline(saved,request);else await refreshPosts();
   }
   else if(state.view==='activity')await refreshRuns();
   else if(state.view==='settings'){await refreshSettings();if(credentialsTab)selectSettingsTab('credentials');}
   else if(state.view==='notifications')await refreshNotifications();
-  if(request===state.navRequest&&typeof restorePostReturn==='function')await restorePostReturn();
 }
 document.querySelector('.skip-link').addEventListener('click',event=>{event.preventDefault();(state.authenticated?$('main-content'):$('username')).focus();});
 window.addEventListener('hashchange',()=>navigate().catch(err=>toast(err.message,true)));
@@ -240,6 +247,7 @@ function syncTabs(){
  $('timeline-order').hidden=!['bookmarks','excerpts'].includes(state.timelineTab);$('timeline-order').textContent=state.timelineTab==='excerpts'?' · 按摘录时间倒序':' · 按收藏时间倒序';
  $('search').placeholder=state.timelineTab==='bookmarks'?'搜索收藏及引用内容':state.timelineTab==='excerpts'?'搜索摘录及引用内容':'搜索推文及引用内容';
  $('kind-filter').querySelector('option[value="text"]').disabled=state.timelineTab==='media';
+ syncRepostFilter();
 }
 function selectTimelineTab(name,home=state.view==='home'){
  if(state.focusPost||state.view!==(home?'home':'user'))return;
@@ -275,13 +283,44 @@ function pollHTML(post){
 }
 function displayPostText(post){
  let text=String(post.text??'').trimEnd();
+ if(post.repost)text=text.replace(/^RT: /,'');
  const mediaCount=Array.isArray(post.media)?post.media.filter(m=>!String(m?.id||'').startsWith('poll-')).length:0;
- for(let i=0;i<mediaCount;i++){
-  const trailingMediaURL=/(?:^|\s+)https?:\/\/t\.co\/[A-Za-z0-9]+$/i.exec(text);
-  if(!trailingMediaURL)break;
-  text=text.slice(0,trailingMediaURL.index).trimEnd();
+ const links=new Map((post.links||[]).map(link=>[link.url,link.expanded_url]));
+ // Media and the quoted post are shown below the text, so their trailing short
+ // links go; links to other pages stay.
+ for(let media=0;;){
+  const trailingURL=/(?:^|\s+)(https?:\/\/t\.co\/[A-Za-z0-9]+)$/i.exec(text);
+  if(!trailingURL)break;
+  const target=links.get(trailingURL[1]);
+  if(target){if(!post.quote_id||/\/status\/(\d+)/.exec(target)?.[1]!==post.quote_id)break;}
+  else if(media++>=mediaCount)break;
+  text=text.slice(0,trailingURL.index).trimEnd();
  }
  return text;
+}
+const textLinkPattern=/(https?:\/\/t\.co\/[A-Za-z0-9]+|https?:\/\/[^\s<>"'\p{sc=Han}\u3000-\u303f\uff00-\uffef‘’“”…]+)(…)?|(?<![\p{L}\p{N}_@＠./])[@＠]([A-Za-z0-9_]{1,15})(?![A-Za-z0-9_@])|(?<![\p{L}\p{N}_&/#＃])[#＃]([\p{L}\p{M}\p{N}_]+)/gu;
+// Turns addresses, handles and topics into links. Everything else is escaped,
+// and only http(s) targets are ever written into href.
+function linkify(text,links=[],mentions={}){
+ const known=new Map((links||[]).map(link=>[link.url,link]));let html='',end=0;
+ const external=(url,label,title='')=>`<a class="text-link" href="${escape(url)}" target="_blank" rel="noopener noreferrer"${title?` title="${escape(title)}"`:''}>${escape(label)}</a>`;
+ for(const match of text.matchAll(textLinkPattern)){
+  let [whole,url,cut,name,topic]=match,replacement='';
+  if(url){
+   if(cut)continue;// The archive summary was cut inside this address.
+   let trimmed=url.replace(/[.,;:!?\]}]+$/,'');
+   while(trimmed.endsWith(')')&&trimmed.split(')').length>trimmed.split('(').length)trimmed=trimmed.slice(0,-1).replace(/[.,;:!?]+$/,'');
+   whole=trimmed;const link=known.get(trimmed);
+   if(link&&/^https?:\/\//i.test(link.expanded_url))replacement=external(link.expanded_url,link.display_url||link.expanded_url,link.expanded_url);
+   else replacement=external(trimmed,trimmed);
+  }else if(name){
+   const target=mentions?.[name.toLowerCase()];
+   replacement=target?`<a class="text-link" href="${userURL(target)}">${escape(whole)}</a>`:external('https://x.com/'+name,whole);
+  }else if(/\D/.test(topic))replacement=`<a class="text-link" href="#home" data-topic="${escape(whole)}" title="搜索 ${escape(whole)}">${escape(whole)}</a>`;
+  else continue;
+  html+=escape(text.slice(end,match.index))+replacement;end=match.index+whole.length;
+ }
+ return html+escape(text.slice(end));
 }
 let bookmarkRevision=0,bookmarkSession=0;
 const bookmarkOverrides=new Map(),bookmarkPending=new Set();
@@ -304,8 +343,9 @@ async function toggleExcerpt(id,wanted){
  excerptPending.add(id);
  try{
   const result=await api('/posts/'+encodeURIComponent(id)+'/excerpt','PUT',{excerpted:wanted});
-  document.querySelectorAll(`[data-post-menu="${CSS.escape(id)}"]`).forEach(el=>{el.dataset.excerpted=result.excerpted?'1':'';});
-  document.querySelectorAll(`#posts article[data-post-id="${CSS.escape(id)}"] > .post-body .post-header`).forEach(header=>{header.querySelector('.excerpt-badge')?.remove();if(result.excerpted)header.querySelector('.timeline-author')?.insertAdjacentHTML('afterend',excerptBadge(result));});
+  timelineCards(`[data-post-menu="${CSS.escape(id)}"]`).forEach(el=>{el.dataset.excerpted=result.excerpted?'1':'';});
+  timelineCards(`article[data-post-id="${CSS.escape(id)}"] > .post-body .post-header`).forEach(header=>{header.querySelector('.excerpt-badge')?.remove();if(result.excerpted)header.querySelector('.timeline-author')?.insertAdjacentHTML('afterend',excerptBadge(result));});
+  expireTimelineSnapshots('excerpts');
   if(state.timelineTab==='excerpts'&&!result.excerpted&&!state.focusPost)removeTimelineCard(id);
   toast(result.excerpted?'已加入摘录':'已取消摘录');
  }catch(err){toast(err.message,true);}
@@ -368,13 +408,14 @@ async function toggleBookmark(button){
  const id=button.dataset.bookmarkId;if(bookmarkPending.has(id))return;
  const session=bookmarkSession,wanted=button.getAttribute('aria-pressed')!=='true';
  bookmarkPending.add(id);
- const buttons=()=>document.querySelectorAll(`[data-bookmark-id="${id}"]`);
+ const buttons=()=>timelineCards(`[data-bookmark-id="${id}"]`);
  buttons().forEach(el=>{el.disabled=true;});
  try{
   const result=await api('/posts/'+encodeURIComponent(id)+'/bookmark','PUT',{bookmarked:wanted});
   if(session!==bookmarkSession||!state.authenticated)return;
   bookmarkOverrides.set(id,{...result,revision:++bookmarkRevision});
   buttons().forEach(el=>{el.classList.toggle('bookmarked',result.bookmarked);el.setAttribute('aria-pressed',String(result.bookmarked));el.setAttribute('aria-label',result.bookmarked?'取消收藏':'收藏推文');el.title=result.bookmarked?'取消收藏':'收藏推文';});
+  expireTimelineSnapshots('bookmarks');
   if(state.timelineTab==='bookmarks'&&!result.bookmarked){
    const card=$('posts').querySelector(`article[data-post-id="${id}"]`);
    if(card){card.remove();state.postIDs.delete(id);if(state.total>=0)state.total=Math.max(0,state.total-1);state.offset=Math.max(0,state.offset-1);updateTimelineEmpty();updateTimelineLoader();if(!state.postIDs.size&&state.hasMore)loadMorePosts();}
@@ -390,7 +431,7 @@ function replyHTML(p){
  const rail=`<div class="reply-thread-rail">${avatar(username,'post-avatar',q?.avatar_url||(p.self_reply?p.avatar_url||userAvatar(p.username):''))}</div>`;
  if(!q)return `<a class="post-body reply-preview reply-preview-missing" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="回复的推文尚未归档或关系无法确认，在 X 查看原文（新标签页）">${rail}<div class="post-content"><div class="reply-preview-label">回复的推文</div><p class="reply-preview-text">尚未归档或关系无法确认</p></div></a>`;
  const author=p.self_reply&&p.archive_target?`<a href="${userURL(p.archive_target)}">${name}</a>`:name;
- return `<section class="post-body reply-preview" aria-label="回复的推文">${rail}<div class="post-content"><div class="reply-preview-label">原帖摘要</div><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${source}" target="_blank" rel="noopener noreferrer">@${escape(username)}</a><span class="timeline-date"> · ${escape(date(q.created_at))}</span></span></div></div><p class="reply-preview-text">${escape(q.text||'原帖没有文字，可能包含媒体')}</p><a class="reply-parent-source" href="${source}" target="_blank" rel="noopener noreferrer">在 X 查看原文 ↗</a></div></section>`;
+ return `<section class="post-body reply-preview" aria-label="回复的推文">${rail}<div class="post-content"><div class="reply-preview-label">原帖摘要</div><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${source}" target="_blank" rel="noopener noreferrer">@${escape(username)}</a><span class="timeline-date"> · ${escape(date(q.created_at))}</span></span></div></div><p class="reply-preview-text">${q.text?linkify(q.text,q.links,p.mentions):'原帖没有文字，可能包含媒体'}</p><a class="reply-parent-source" href="${source}" target="_blank" rel="noopener noreferrer">在 X 查看原文 ↗</a></div></section>`;
 }
 function quoteHTML(p,depth=0){
  if(!p.quote_id)return '';
@@ -401,11 +442,15 @@ function quoteHTML(p,depth=0){
  const q=p.quote;
  const source=`https://x.com/i/status/${encodeURIComponent(q.id)}`;
  const text=displayPostText(q);
- return `<div class="quote-card" data-quote-post="${escape(q.id)}" role="link" tabindex="0" aria-label="查看 @${escape(q.username)} 的引用推文"><div class="quote-content"><div class="quote-heading"><div class="quote-author">${avatar(q.username,'tiny-quote',q.avatar_url||userAvatar(q.username))}<strong>${escape(q.name||q.username)}</strong><a class="quote-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(q.username)} 的这条引用推文">@${escape(q.username)}</a><span>· ${escape(date(q.created_at))}</span></div></div><div class="post-text quote-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(q)}${pollHTML(q)}${quoteHTML(q,depth+1)}</div></div>`;
+ return `<div class="quote-card" data-quote-post="${escape(q.id)}" role="link" tabindex="0" aria-label="查看 @${escape(q.username)} 的引用推文"><div class="quote-content"><div class="quote-heading"><div class="quote-author">${avatar(q.username,'tiny-quote',q.avatar_url||userAvatar(q.username))}<strong>${escape(q.name||q.username)}</strong><a class="quote-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(q.username)} 的这条引用推文">@${escape(q.username)}</a><span>· ${escape(date(q.created_at))}</span></div></div><div class="post-text quote-text">${linkify(text,q.links,q.mentions)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(q)}${pollHTML(q)}${quoteHTML(q,depth+1)}</div></div>`;
 }
 function postHTML(p,options={}){
  const source=`https://x.com/i/status/${encodeURIComponent(p.id)}`,text=displayPostText(p);
- const name=escape(p.name||p.username),author=p.archive_target?`<a href="${userURL(p.archive_target)}" aria-label="查看 @${escape(p.username)} 的归档">${name}</a>`:name;
+ // A repost shows the original author; the account that reposted goes above.
+ const r=p.repost,by=r||p,bySource=r?`https://x.com/i/status/${encodeURIComponent(r.id)}`:source;
+ const authorLink=who=>{const name=escape(who.name||who.username);return who.archive_target?`<a href="${userURL(who.archive_target)}" aria-label="查看 @${escape(who.username)} 的归档">${name}</a>`:name;};
+ const author=authorLink(by);
+ const reposted=r?`<div class="repost-line">${icon('repost')}<span><strong>${authorLink(p)}</strong> 转推了 · <a href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看这条转推">${escape(date(p.created_at))}</a></span></div>`:'';
  const role=options.threadRole||'',thread=!!role,classes=['post'];
  if(p.reply_to&&!thread)classes.push('reply-thread');
  if(thread)classes.push('thread-post','thread-'+role);
@@ -413,7 +458,7 @@ function postHTML(p,options={}){
  const action=p.has_replies&&!thread?`<div class="reply-preview-actions"><button type="button" class="text-button" data-open-post="${escape(p.id)}">查看回复 <span aria-hidden="true">→</span></button></div>`:'';
  const relation=role==='reply'&&p.reply_to?`<div class="thread-reply-target">回复 <button type="button" class="text-button" data-thread-parent="${escape(p.reply_to)}" aria-label="定位被回复的推文">${p.reply_preview?.username?'@'+escape(p.reply_preview.username):'这条推文'}</button></div>`:'';
  const open=role==='current'?'':` data-open-post="${escape(p.id)}" tabindex="0" aria-label="查看 @${escape(p.username)} 的推文详情"`;
- return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}<div class="post-body">${avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(p.username)} 的这条推文">@${escape(p.username)}</a><span class="timeline-date"> · ${escape(date(p.created_at))}</span></span></div>${excerptBadge(p)}${p.repost_id?'<span class="badge neutral">转推</span>':''}${bookmarkButton(p)}${postMenuButton(p)}</div>${relation}<div class="post-main"><div class="post-text">${escape(text)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(p)}${pollHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
+ return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}${reposted}<div class="post-body">${r?avatar(r.username,'post-avatar',r.avatar_url||userAvatar(r.username),r.archive_target):avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${bySource}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(by.username)} 的这条推文">@${escape(by.username)}</a><span class="timeline-date"> · ${escape(date(by.created_at))}</span></span></div>${excerptBadge(p)}${p.repost_id&&!r?'<span class="badge neutral">转推</span>':''}${bookmarkButton(p)}${postMenuButton(p)}</div>${relation}<div class="post-main"><div class="post-text">${linkify(text,p.links,p.mentions)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(p)}${pollHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
 }
 let timelinePrefetchTarget=null;
 const timelineObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>{
@@ -441,11 +486,19 @@ function updateTimelineLoader(){
  $('load-more').textContent=state.postsError?'重试加载':'加载更多';
  observeTimelineEnd();
 }
+// Bookmarks and excerpts are picked by hand, so they always include reposts.
+function repostsHidden(){return !!state.hideReposts&&!['bookmarks','excerpts'].includes(state.timelineTab);}
+function syncRepostFilter(){
+ const button=$('hide-reposts');button.hidden=['bookmarks','excerpts'].includes(state.timelineTab);
+ button.setAttribute('aria-pressed',String(!!state.hideReposts));
+}
+// Identifies the list a page was loaded for, so it is only reused for that list.
+function timelineQueryKey(){return JSON.stringify([state.focusPost||'',state.target,state.timelineTab,$('search').value,$('kind-filter').value,repostsHidden()]);}
 function updateTimelineEmpty(){
  $('post-empty').hidden=state.postIDs.size>0;
- const filtered=$('search').value||$('kind-filter').value||state.timelineTab==='media',bookmarks=state.timelineTab==='bookmarks',excerpts=state.timelineTab==='excerpts';
+ const filtered=$('search').value||$('kind-filter').value||state.timelineTab==='media'||repostsHidden(),bookmarks=state.timelineTab==='bookmarks',excerpts=state.timelineTab==='excerpts';
  $('post-empty').querySelector('h3').textContent=filtered?'没有找到匹配的动态':bookmarks?'还没有收藏的推文':excerpts?'还没有摘录的推文':state.timelineTab==='following'?'暂无关注动态':state.timelineTab==='replies'?'还没有保存的回复':'还没有保存的推文';
- $('empty-text').textContent=filtered?'搜索也会匹配引用推文；媒体筛选包含引用中的图片和视频。':excerpts?'在「链接解析」中粘贴推文链接，点击「加入摘录」即可单独保存这条推文，不会采集该账号的其他推文。':bookmarks?(state.view==='user'?'点击推文右上角的书签即可收藏；引用推文可先点击打开详情再收藏。':'点击推文右上角的书签，即可保存到收藏。收藏不受账号首页显示开关影响。'):state.timelineTab==='following'?'前往账号主页点击「关注」。此处仅显示已关注且开启首页显示的账号已归档动态。':state.timelineTab==='replies'?'在监控账号设置中开启「包含回复」，采集后会显示该用户发出的回复。':state.view==='home'?'暂无可显示的动态。请先采集，或在「账号」中开启「在主时间线显示」。':'采集完成后，该用户的推文及引用内容会显示在这里。';
+ $('empty-text').textContent=filtered?(repostsHidden()?'当前已隐藏转推，可点击「隐藏转推」重新显示。':'')+'搜索也会匹配引用推文；媒体筛选包含引用中的图片和视频。':excerpts?'在「链接解析」中粘贴推文链接，点击「加入摘录」即可单独保存这条推文，不会采集该账号的其他推文。':bookmarks?(state.view==='user'?'点击推文右上角的书签即可收藏；引用推文可先点击打开详情再收藏。':'点击推文右上角的书签，即可保存到收藏。收藏不受账号首页显示开关影响。'):state.timelineTab==='following'?'前往账号主页点击「关注」。此处仅显示已关注且开启首页显示的账号已归档动态。':state.timelineTab==='replies'?'在监控账号设置中开启「包含回复」，采集后会显示该用户发出的回复。':state.view==='home'?'暂无可显示的动态。请先采集，或在「账号」中开启「在主时间线显示」。':'采集完成后，该用户的推文及引用内容会显示在这里。';
 }
 async function refreshPosts({preserve=false}={}){
  if(!preserve&&typeof cancelTimelinePull==='function')cancelTimelinePull();
@@ -455,7 +508,7 @@ async function refreshPosts({preserve=false}={}){
  state.postsLoading=false;state.postsError=false;state.postsRefreshError=false;
  if(!preserve){
   releaseTimelineMedia();
-  state.offset=0;state.cursor='';state.total=-1;state.postIDs.clear();state.hasMore=true;
+  state.postsQuery='';state.offset=0;state.cursor='';state.total=-1;state.postIDs.clear();state.hasMore=true;
   $('posts').replaceChildren();$('post-empty').hidden=true;$('result-count').textContent='…';
  }
  return loadMorePosts({replace:preserve});
@@ -474,9 +527,10 @@ function loadMorePosts(options={}){
 }
 async function fetchMorePosts(flight){
  if(!state.authenticated||!['user','home'].includes(state.view)||state.postsLoading||(!state.hasMore&&!flight.replace))return;
- const id=state.postRequest,revision=bookmarkRevision;
+ const id=state.postRequest,revision=bookmarkRevision,query=timelineQueryKey();
  state.postsLoading=true;state.postsError=false;timelineObserver?.disconnect();updateTimelineLoader();
  const q=new URLSearchParams({q:$('search').value,target:state.target,kind:$('kind-filter').value,section:state.timelineTab,offset:String(flight.replace?0:state.offset),count:'0'});
+ if(repostsHidden())q.set('reposts','0');
  if(state.cursor&&!flight.replace){q.set('before',state.cursor);q.delete('offset');}
  try{
   const r=await api(state.focusPost?'/posts/'+encodeURIComponent(state.focusPost):'/posts?'+q);if(flight.background&&!flight.consumers.some(active=>active()))return;if(id!==state.postRequest||!state.authenticated||!['user','home'].includes(state.view))return;
@@ -491,7 +545,7 @@ async function fetchMorePosts(flight){
   $('posts').insertAdjacentHTML('beforeend',fresh.map(p=>postHTML(p,state.focusPost?{threadRole:'current'}:{})).join(''));
   state.offset+=r.items.length;state.cursor=r.next_cursor||'';state.hasMore=r.items.length>0&&(r.has_more??state.offset<r.total);
   if(!state.hasMore&&state.total<0)state.total=state.postIDs.size;
-  updateTimelineEmpty();return true;
+  state.postsQuery=query;updateTimelineEmpty();return true;
  }catch(err){
   if(isRequestAbort(err))return;
   if(id!==state.postRequest||!state.authenticated||!['user','home'].includes(state.view))return;
@@ -552,6 +606,12 @@ $('posts').addEventListener('click',event=>{
 });
 $('search').addEventListener('input',()=>{if(typeof cancelTimelinePull==='function')cancelTimelinePull();cancelPostReads();clearTimeout(searchTimer);state.postRequest++;state.hasMore=false;state.postsLoading=true;timelineObserver?.disconnect();updateTimelineLoader();searchTimer=setTimeout(()=>refreshPosts(),300);});
 $('kind-filter').addEventListener('change',()=>refreshPosts());
+try{state.hideReposts=localStorage.getItem('xm-hide-reposts')==='1';}catch(_){/* Storage may be blocked; the choice then lasts for this visit. */}
+$('hide-reposts').addEventListener('click',()=>{
+ state.hideReposts=!state.hideReposts;
+ try{localStorage.setItem('xm-hide-reposts',state.hideReposts?'1':'0');}catch(_){/* See above. */}
+ syncRepostFilter();void refreshPosts();
+});
 $('refresh-archive').addEventListener('click',()=>action($('refresh-archive'),()=>Promise.all([refreshUsers('',true),refreshMonitors(),refreshOverview(true)])));
 $('refresh-user').addEventListener('click',()=>action($('refresh-user'),async()=>{const request=state.navRequest;await Promise.all([refreshUsers(state.target,true),refreshOverview(true)]);if(request===state.navRequest){renderProfile();await refreshPosts();}}));
 for(const header of document.querySelectorAll('[data-timeline-top]')){

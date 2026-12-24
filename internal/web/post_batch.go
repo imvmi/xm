@@ -96,6 +96,9 @@ func attachPosts(ctx context.Context, db *database.DB, items []PostView) error {
 	for i := range items {
 		items[i] = attach(items[i].ID, 0, map[string]bool{})
 	}
+	if err := attachMentions(ctx, db, items); err != nil {
+		return err
+	}
 	return attachReplyPreviews(ctx, db, items)
 }
 

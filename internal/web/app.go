@@ -1218,7 +1218,7 @@ func (a *App) posts(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "无效的分页游标")
 		return
 	}
-	v, err := listPostsPage(r.Context(), a.store.DB, q.Get("target"), q.Get("q"), q.Get("kind"), q.Get("section"), offset, a.Config().TimelinePageSize, before, q.Get("count") != "0")
+	v, err := listTimelinePage(r.Context(), a.store.DB, q.Get("target"), q.Get("q"), q.Get("kind"), q.Get("section"), offset, a.Config().TimelinePageSize, before, q.Get("count") != "0", q.Get("reposts") == "0")
 	if err != nil {
 		problem(w, 500, "读取推文失败")
 		return
@@ -1241,6 +1241,9 @@ func (a *App) attachPostAvatars(r *http.Request, v *PostList) {
 			if p.ReplyPreview != nil {
 				ids = append(ids, p.ReplyPreview.AuthorID)
 			}
+			if p.Repost != nil {
+				ids = append(ids, p.Repost.AuthorID)
+			}
 		})
 	}
 	avatars := a.avatarURLs(r.Context(), ids)
@@ -1249,6 +1252,9 @@ func (a *App) attachPostAvatars(r *http.Request, v *PostList) {
 			p.AvatarURL = avatars[p.AuthorID]
 			if p.ReplyPreview != nil {
 				p.ReplyPreview.AvatarURL = avatars[p.ReplyPreview.AuthorID]
+			}
+			if p.Repost != nil {
+				p.Repost.AvatarURL = avatars[p.Repost.AuthorID]
 			}
 		})
 	}

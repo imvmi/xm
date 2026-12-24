@@ -175,6 +175,13 @@ func externalOpenAPI() map[string]any {
 	props := post["properties"].(map[string]any)
 	props["media"] = map[string]any{"type": "array", "items": apiRef("Media")}
 	props["quote"] = apiRef("Post")
+	repost := apiSchema(archive.Repost{})
+	repost["description"] = "转推的原推文与原作者；非转推或旧数据缺少来源信息时不返回。"
+	delete(repost["properties"].(map[string]any), "archive_target")
+	delete(repost["properties"].(map[string]any), "avatar_url")
+	props["repost"] = repost
+	props["links"] = map[string]any{"type": "array", "items": apiSchema(archive.TextLink{}), "description": "正文中 t.co 短链接对应的真实地址。"}
+	delete(props, "mentions")
 	resolvedPost := apiSchema(archive.ResolvedPost{})
 	resolvedPost["required"] = []string{"id", "username", "name", "text", "created_at", "url", "media"}
 	resolvedProps := resolvedPost["properties"].(map[string]any)

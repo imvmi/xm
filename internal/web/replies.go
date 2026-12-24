@@ -6,21 +6,23 @@ import (
 	"errors"
 	"net/http"
 
+	"xm/internal/archive"
 	"xm/internal/database"
 )
 
 // Summary cards intentionally contain no nested quotes, media, or archive links.
 type ReplySummary struct {
-	ID         string `json:"id"`
-	AuthorID   string `json:"-"`
-	AvatarURL  string `json:"avatar_url,omitempty"`
-	HasReplies bool   `json:"has_replies,omitempty"`
-	Username   string `json:"username"`
-	Name       string `json:"name"`
-	CreatedAt  string `json:"created_at"`
-	Text       string `json:"text"`
-	ReplyTo    string `json:"reply_to,omitempty"`
-	SelfReply  bool   `json:"self_reply"`
+	ID         string             `json:"id"`
+	AuthorID   string             `json:"-"`
+	AvatarURL  string             `json:"avatar_url,omitempty"`
+	HasReplies bool               `json:"has_replies,omitempty"`
+	Username   string             `json:"username"`
+	Name       string             `json:"name"`
+	CreatedAt  string             `json:"created_at"`
+	Text       string             `json:"text"`
+	ReplyTo    string             `json:"reply_to,omitempty"`
+	SelfReply  bool               `json:"self_reply"`
+	Links      []archive.TextLink `json:"links,omitempty"`
 }
 
 func replySummary(p PostView, limit int) ReplySummary {
@@ -31,7 +33,7 @@ func replySummary(p PostView, limit int) ReplySummary {
 			text = string(runes[:limit]) + "…"
 		}
 	}
-	return ReplySummary{ID: p.ID, AuthorID: p.AuthorID, AvatarURL: p.AvatarURL, HasReplies: p.HasReplies, Username: p.Username, Name: p.Name, CreatedAt: p.CreatedAt, Text: text, ReplyTo: p.ReplyTo, SelfReply: p.SelfReply}
+	return ReplySummary{ID: p.ID, AuthorID: p.AuthorID, AvatarURL: p.AvatarURL, HasReplies: p.HasReplies, Username: p.Username, Name: p.Name, CreatedAt: p.CreatedAt, Text: text, ReplyTo: p.ReplyTo, SelfReply: p.SelfReply, Links: p.Links}
 }
 
 func attachReplyPreviews(ctx context.Context, db *database.DB, items []PostView) error {

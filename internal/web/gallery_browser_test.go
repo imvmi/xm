@@ -142,8 +142,8 @@ func TestGalleryCenteredSwipeBrowser(t *testing.T) {
 	}
 	eval(`(()=>{$('posts').style.paddingBottom='1200px';window.scrollTo(0,120);document.querySelector('[data-image]').click();return true})()`)
 	wait(`$('image-dialog').open && imageIndex===0`)
-	if !eval(`!$('image-dialog').querySelector('button') && document.activeElement===$('image-dialog')`) {
-		t.Fatal("gallery has visible buttons or did not take keyboard focus")
+	if !eval(`![...$('image-dialog').querySelectorAll('button')].some(b=>b.offsetWidth) && document.activeElement===$('image-dialog')`) {
+		t.Fatal("gallery has visible buttons on a phone or did not take keyboard focus")
 	}
 	touch(input.DispatchTouchEventTypeTouchStart, 280)
 	touch(input.DispatchTouchEventTypeTouchMove, 170)
