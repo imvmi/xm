@@ -267,5 +267,24 @@ func TestGalleryCenteredSwipeBrowser(t *testing.T) {
 	wait(`imageIndex===3 && imageGallery.length===5`)
 	eval(`(()=>{location.hash='user/alice';return true})()`)
 	wait(`!$('image-dialog').open && state.view==='user' && !state.postsLoading && document.body.style.overflow===''`)
-
+	// Opened from a scrolled detail page, the viewer still covers the bottom navigation.
+	if err := chromedp.Do(browser, chromedp.EmulateViewport(390, 844)); err != nil {
+		t.Fatal(err)
+	}
+	eval(`(()=>{location.hash='post/100';return true})()`)
+	wait(`state.focusPost==='100' && !state.postsLoading && !!document.querySelector('[data-post-id="100"] [data-image]') && $('thread-replies-status')`)
+	eval(`(()=>{$('posts').style.paddingBottom='1200px';window.scrollTo(0,90);document.querySelector('[data-post-id="100"] [data-image]').click();return true})()`)
+	wait(`$('image-dialog').open && scrollY>0 && $('large-image').complete && $('large-image').naturalWidth>0`)
+	if dir := os.Getenv("XM_UI_SCREENSHOT_DIR"); dir != "" {
+		shot, err := chromedp.Run(browser, chromedp.CaptureScreenshot())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "gallery-detail-390.png"), shot, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !eval(`(()=>{const r=$('image-dialog').getBoundingClientRect(),nav=document.querySelector('.sidebar nav').getBoundingClientRect();return Math.abs(r.top)<1 && Math.abs(r.left)<1 && Math.abs(r.height-innerHeight)<2 && nav.height>0 && $('image-dialog').contains(document.elementFromPoint(nav.x+nav.width/2,nav.y+nav.height/2))})()`) {
+		t.Fatal("detail page image viewer is covered by navigation or misplaced after scrolling")
+	}
 }

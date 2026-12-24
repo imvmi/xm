@@ -21,7 +21,8 @@
 .timeline-posts .post[data-open-post]{cursor:pointer}
 .timeline-posts .post[data-open-post] :is(a,button,input,select,video,audio){cursor:auto}
 .timeline-posts .post[data-open-post]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
-.post-detail-active .profile-feed{touch-action:pan-y;will-change:transform,opacity}
+/* Keep transforms and will-change off the idle feed: they trap the fixed video player. */
+.post-detail-active .profile-feed{touch-action:pan-y}
 .post-detail-active .profile-feed.swiping{transition:none}
 .post-detail-active .profile-feed.swipe-returning{transition:transform .18s ease-out,opacity .18s ease-out}
 .thread-post{position:relative}
