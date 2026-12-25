@@ -1,26 +1,14 @@
 'use strict';
 let postThreadSession=0,threadContextNext='',threadReplyCursor='',threadRepliesMore=false;
 let threadContextSeen=new Set(),threadReplySeen=new Set(),threadContextLoading=false,threadRepliesLoading=false;
-const postReturnStack=[];
-let pendingPostReturn=null,detailSwipe=null,detailSwipeTimer=null,detailSwipeSuppressUntil=0;
+let detailSwipe=null,detailSwipeTimer=null,detailSwipeSuppressUntil=0;
 
-function routeHash(){return location.hash||'#home';}
 function openPostDetail(id){
  if(!/^\d{1,64}$/.test(String(id))||String(id)===state.focusPost)return;
- postReturnStack.push({hash:routeHash(),scroll:scrollY});
  location.hash='post/'+encodeURIComponent(id);
 }
 function leavePostDetail(){
- const previous=postReturnStack.pop();
- if(!previous){location.hash='home';return;}
- pendingPostReturn=previous;
- history.back();
-}
-async function restorePostReturn(){
- if(!pendingPostReturn||routeHash()!==pendingPostReturn.hash)return;
- const target=pendingPostReturn;pendingPostReturn=null;
- await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
- window.scrollTo({top:target.scroll,behavior:'instant'});
+ if(historyDepth>0)history.back();else location.hash='home';
 }
 function resetDetailSwipe(){
  clearTimeout(detailSwipeTimer);detailSwipeTimer=null;detailSwipe=null;
@@ -104,7 +92,6 @@ async function loadPostThread(id,request){
  threadContextSeen.clear();threadReplySeen.clear();
  $('posts').insertAdjacentHTML('beforeend','<div id="thread-replies-heading" class="thread-replies-heading"><h2>回复</h2><span>已归档 · 含多级回复</span></div><p id="thread-replies-status" class="thread-status" role="status">正在读取已归档回复…</p><button id="thread-replies-more" class="thread-load-more" type="button" hidden>加载更多回复</button>');
  await Promise.all([loadThreadContext(),loadThreadReplies()]);
- if(activeThread(session,request,id))await restorePostReturn();
 }
 
 $('posts').addEventListener('click',event=>{

@@ -226,33 +226,36 @@ type MediaView struct {
 	Version string `json:"version,omitempty"`
 }
 type PostView struct {
-	AuthorID         string        `json:"-"`
-	ArchiveTarget    string        `json:"archive_target,omitempty"`
-	AvatarURL        string        `json:"avatar_url,omitempty"`
-	ID               string        `json:"id"`
-	Username         string        `json:"username"`
-	Name             string        `json:"name"`
-	Text             string        `json:"text"`
-	CreatedAt        string        `json:"created_at"`
-	SavedAt          string        `json:"saved_at"`
-	Bookmarked       bool          `json:"bookmarked"`
-	BookmarkedAt     int64         `json:"bookmarked_at"`
-	Excerpted        bool          `json:"excerpted"`
-	ExcerptedAt      int64         `json:"excerpted_at"`
-	Protected        bool          `json:"protected"`
-	SelfReply        bool          `json:"self_reply"`
-	ReplyToAuthorID  string        `json:"reply_to_author_id,omitempty"`
-	HasReplies       bool          `json:"has_replies,omitempty"`
-	ReplyPreview     *ReplySummary `json:"reply_preview,omitempty"`
-	ReplyTo          string        `json:"reply_to"`
-	RepostID         string        `json:"repost_id"`
-	QuoteID          string        `json:"quote_id"`
-	Quote            *PostView     `json:"quote,omitempty"`
-	QuoteUnavailable bool          `json:"quote_unavailable"`
-	QuoteDeleted     bool          `json:"quote_deleted,omitempty"`
-	HiddenAt         int64         `json:"-"`
-	Media            []MediaView   `json:"media"`
-	Poll             *archive.Poll `json:"poll,omitempty"`
+	AuthorID         string             `json:"-"`
+	ArchiveTarget    string             `json:"archive_target,omitempty"`
+	AvatarURL        string             `json:"avatar_url,omitempty"`
+	ID               string             `json:"id"`
+	Username         string             `json:"username"`
+	Name             string             `json:"name"`
+	Text             string             `json:"text"`
+	CreatedAt        string             `json:"created_at"`
+	SavedAt          string             `json:"saved_at"`
+	Bookmarked       bool               `json:"bookmarked"`
+	BookmarkedAt     int64              `json:"bookmarked_at"`
+	Excerpted        bool               `json:"excerpted"`
+	ExcerptedAt      int64              `json:"excerpted_at"`
+	Protected        bool               `json:"protected"`
+	SelfReply        bool               `json:"self_reply"`
+	ReplyToAuthorID  string             `json:"reply_to_author_id,omitempty"`
+	HasReplies       bool               `json:"has_replies,omitempty"`
+	ReplyPreview     *ReplySummary      `json:"reply_preview,omitempty"`
+	ReplyTo          string             `json:"reply_to"`
+	RepostID         string             `json:"repost_id"`
+	QuoteID          string             `json:"quote_id"`
+	Quote            *PostView          `json:"quote,omitempty"`
+	QuoteUnavailable bool               `json:"quote_unavailable"`
+	QuoteDeleted     bool               `json:"quote_deleted,omitempty"`
+	HiddenAt         int64              `json:"-"`
+	Media            []MediaView        `json:"media"`
+	Poll             *archive.Poll      `json:"poll,omitempty"`
+	Repost           *archive.Repost    `json:"repost,omitempty"`
+	Links            []archive.TextLink `json:"links,omitempty"`
+	Mentions         map[string]string  `json:"mentions,omitempty"`
 }
 type PostList struct {
 	Items      []PostView `json:"items"`
@@ -278,8 +281,8 @@ func scanPost(row scanner) (PostView, error) {
 	p.Bookmarked = p.BookmarkedAt > 0
 	p.Excerpted = p.ExcerptedAt > 0
 	p.SelfReply = p.ReplyTo != "" && p.AuthorID != "" && p.AuthorID == p.ReplyToAuthorID
-	p.Name, _ = archive.AuthorDetails([]byte(raw))
-	p.Poll = archive.ParsePoll([]byte(raw))
+	details := archive.ParsePostDetails([]byte(raw))
+	p.Name, p.Poll, p.Links, p.Repost = details.Name, details.Poll, details.Links, details.Repost
 	if p.Name == "" {
 		p.Name = p.Username
 	}
@@ -291,6 +294,12 @@ func listPosts(ctx context.Context, db *database.DB, target, query, kind, sectio
 }
 
 func listPostsPage(ctx context.Context, db *database.DB, target, query, kind, section string, offset, limit int, before string, count bool) (PostList, error) {
+	return listTimelinePage(ctx, db, target, query, kind, section, offset, limit, before, count, false)
+}
+
+// listTimelinePage can leave out reposts. Bookmarks and excerpts are picked by
+// hand, so they always keep them.
+func listTimelinePage(ctx context.Context, db *database.DB, target, query, kind, section string, offset, limit int, before string, count, hideReposts bool) (PostList, error) {
 	if section == "bookmarks" {
 		return listBookmarkedPosts(ctx, db, target, query, kind, offset, limit, before, count)
 	}
@@ -307,6 +316,9 @@ func listPostsPage(ctx context.Context, db *database.DB, target, query, kind, se
 		sectionWhere = " AND " + rootPostSQL
 	case "replies":
 		sectionWhere = " AND p.reply_to<>''"
+	}
+	if hideReposts && section != "bookmarks" && section != "excerpts" {
+		sectionWhere += " AND length(p.repost_id)=0"
 	}
 	filter, filterArgs := postFilterForDB(db, query, kind, section == "media")
 	where += sectionWhere + filter

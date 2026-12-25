@@ -431,6 +431,12 @@ func sanitizeExternalPost(p *PostView, account string) {
 	p.Bookmarked = false
 	p.BookmarkedAt = 0
 	p.AvatarURL = ""
+	// Which other accounts are archived is outside the credential's scope.
+	p.Mentions = nil
+	if p.Repost != nil {
+		p.Repost.ArchiveTarget = ""
+		p.Repost.AvatarURL = ""
+	}
 	if p.Quote != nil {
 		sanitizeExternalPost(p.Quote, account)
 	}

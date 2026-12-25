@@ -330,7 +330,7 @@ test('quote display depth folds independently of stored data and keeps a detail 
 
 
 test('missing reply preview is one external link without a separate source label',()=>{
- const ctx=vm.createContext({escape:String,avatar:()=>'<span class="avatar"></span>',userAvatar:()=>'',date:String,userURL:u=>'#user/'+u});
+ const ctx=vm.createContext({escape:String,avatar:()=>'<span class="avatar"></span>',userAvatar:()=>'',date:String,userURL:u=>'#user/'+u,linkify:text=>text});
  vm.runInContext(source.slice(source.indexOf('function replyHTML('),source.indexOf('function quoteHTML(')),ctx);
  for(const self_reply of [true,false]){
   const html=ctx.replyHTML({reply_to:'999',username:'alice',self_reply,archive_target:'alice'});
@@ -344,4 +344,51 @@ test('missing reply preview is one external link without a separate source label
  assert.match(archived,/<section class="post-body reply-preview"/);
  assert.match(archived,/原帖内容/);
  assert.match(archived,/class="reply-parent-source"/);
+});
+
+function linkFixture(){
+ const f=fixture();
+ f.ctx.escape=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+ f.ctx.userURL=name=>'#user/'+encodeURIComponent(name);
+ return f;
+}
+test('text links open the real address, archived accounts and topics',()=>{
+ const f=linkFixture();
+ const html=f.ctx.linkify('看 https://t.co/abc中文 (https://example.com/a_(b)). @Alice、@bob 说 #话题 #2026 #a_b',[{url:'https://t.co/abc',expanded_url:'https://example.org/x?a=1&b=2',display_url:'example.org/x'}],{alice:'alice_old'});
+ assert.match(html,/<a class="text-link" href="https:\/\/example.org\/x\?a=1&amp;b=2" target="_blank" rel="noopener noreferrer" title="[^"]+">example.org\/x<\/a>中文/);
+ assert.match(html,/href="https:\/\/example.com\/a_\(b\)"[^>]*>https:\/\/example.com\/a_\(b\)<\/a>\)\. /);
+ assert.match(html,/href="#user\/alice_old">@Alice<\/a>、/);
+ assert.match(html,/href="https:\/\/x.com\/bob" target="_blank"/);
+ assert.match(html,/data-topic="#话题"/);assert.match(html,/data-topic="#a_b"/);
+ assert.doesNotMatch(html,/data-topic="#2026"/);
+});
+test('text links never create markup or unsafe addresses from post text',()=>{
+ const f=linkFixture();
+ const html=f.ctx.linkify('<img src=x onerror=1> javascript:alert(1) https://a.example/"onmouseover=1 me@example.com https://t.co/cut… https://t.co/bad',[{url:'https://t.co/bad',expanded_url:'javascript:alert(1)',display_url:'<b>'}]);
+ assert.doesNotMatch(html,/<img|<b>|href="javascript|"onmouseover/);
+ assert.equal((html.match(/<a /g)||[]).length,2);
+ assert.match(html,/me@example.com https:\/\/t.co\/cut…/);
+ assert.match(html,/href="https:\/\/t.co\/bad"/);
+});
+test('trailing external links stay when media follows, quoted post links go',()=>{
+ const f=linkFixture(),links=[{url:'https://t.co/ext',expanded_url:'https://example.com'},{url:'https://t.co/quote',expanded_url:'https://twitter.com/a/status/99'}];
+ assert.equal(f.ctx.displayPostText({text:'正文 https://t.co/ext https://t.co/photo',media:[{}],links}),'正文 https://t.co/ext');
+ assert.equal(f.ctx.displayPostText({text:'正文 https://t.co/ext',media:[{}],links}),'正文 https://t.co/ext');
+ assert.equal(f.ctx.displayPostText({text:'正文 https://t.co/quote',media:[],links,quote_id:'99'}),'正文');
+ assert.equal(f.ctx.displayPostText({text:'正文 https://t.co/quote',media:[],links,quote_id:'98'}),'正文 https://t.co/quote');
+});
+test('a repost names both accounts and drops the RT prefix; old data keeps its badge',()=>{
+ const f=linkFixture(),post={id:'5',username:'alice',name:'Alice',archive_target:'alice',repost_id:'9',text:'RT: 原文',media:[],created_at:'then'};
+ const html=f.ctx.postHTML({...post,repost:{id:'9',username:'origin',name:'原作者',created_at:'earlier'}});
+ assert.match(html,/class="repost-line".*>Alice<\/a><\/strong> 转推了/);
+ assert.match(html,/原作者<\/strong>.*status\/9".*@origin/);
+ assert.match(html,/<div class="post-text">原文<\/div>/);assert.doesNotMatch(html,/badge neutral">转推/);
+ const old=f.ctx.postHTML(post);
+ assert.match(old,/badge neutral">转推/);assert.match(old,/RT: 原文/);assert.doesNotMatch(old,/repost-line/);
+});
+test('hiding reposts applies to timelines but not to bookmarks or excerpts',async()=>{
+ const f=fixture();f.state.hideReposts=true;let pending=f.ctx.refreshPosts();
+ assert.match(f.requests[0].query,/reposts=0/);f.requests[0].resolve(f.page(['1'],1));await pending;
+ f.state.timelineTab='bookmarks';pending=f.ctx.refreshPosts();
+ assert.doesNotMatch(f.requests[1].query,/reposts=/);f.requests[1].resolve(f.page(['1'],1));await pending;
 });
