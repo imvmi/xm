@@ -31,6 +31,10 @@ func monitorAttention(m Monitor) *MonitorAttention {
 	}
 	code, label, suggestion := "collection_failed", "采集异常，原因待确认", "打开采集详情查看错误；确认账号可访问后再重试。"
 	switch {
+	case m.LastStatus == "media_failed":
+		// The timeline itself was read, so storage or download errors that mention
+		// access or availability say nothing about the account.
+		code, label, suggestion = "media", "媒体归档未完成", "正文已保留；请查看媒体错误和网络状态，后续任务会重试可恢复的媒体。"
 	case strings.HasPrefix(msg, archive.AccountSuspendedMessage):
 		code, label, suggestion = "suspended", "账号已被冻结", "X 已返回明确冻结标记；待账号解冻后，可重新检查并尝试采集。也可取消监控，仅保留归档。"
 	case strings.HasPrefix(msg, archive.AccountNotFoundMessage), strings.HasPrefix(msg, archive.AccountLookupMissingMessage):
@@ -42,7 +46,7 @@ func monitorAttention(m Monitor) *MonitorAttention {
 		}
 	case strings.Contains(msg, "锁推账号"):
 		code, label, suggestion = "protected", "账号已设保护，当前无查看权限", "请确认采集用的登录账号已获准关注；在 X 能查看推文后，再开启自动采集。"
-	case strings.Contains(msg, "Cookie") && (strings.Contains(msg, "失效") || strings.Contains(msg, "无效")), strings.Contains(msg, "采集账号受限"):
+	case strings.Contains(msg, "Cookie") && (strings.Contains(msg, "失效") || strings.Contains(msg, "无效")), strings.Contains(msg, "采集账号受限"), strings.Contains(msg, "要求重新登录"):
 		code, label, suggestion = "auth", "采集登录态失效或受限", "请在浏览器处理采集账号的登录或验证，并重新导入 Cookie；这不代表目标账号被冻结。"
 	case strings.Contains(msg, "限流"):
 		code, label, suggestion = "rate", "X 请求限流", "等待限流冷却结束后自动重试，避免连续手动请求。"
@@ -56,8 +60,6 @@ func monitorAttention(m Monitor) *MonitorAttention {
 		code, label, suggestion = "checkpoint", "采集断点需要重置", "在管理菜单中重置断点并重试；已归档内容会保留。"
 	case strings.Contains(msg, "不可用"), strings.Contains(msg, "拒绝访问"), strings.Contains(msg, "无权访问"):
 		code, label, suggestion = "unavailable", "账号不可访问，原因未确认", "当前记录不足以区分冻结、改名或权限问题；可更新账号身份，或在 X 核实后重试。"
-	case m.LastStatus == "media_failed":
-		code, label, suggestion = "media", "媒体归档未完成", "正文已保留；请查看媒体错误和网络状态，后续任务会重试可恢复的媒体。"
 	case m.LastStatus == "interrupted":
 		code, label, suggestion = "interrupted", "上次任务被中断", "已归档内容保留；确认服务与自动采集已恢复后继续。"
 	case m.LastStatus == "incomplete":

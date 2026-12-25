@@ -983,6 +983,8 @@ func (s *Scheduler) runMonitor(jobCtx context.Context, cfg archive.Config, cooki
 	if continueHead {
 		batchKind = "refresh_head"
 	}
+	// Alerts explain this run, not the state loaded before it.
+	m.LastError, m.LastStatus, m.BaselineStatus = displayCollectionMessage(lastError), status, baselineStatus
 	err = a.recordNotifications(cfg, m, archiveComplete, jobCtx.Err() != nil, kind, failures)
 	return batchKind, id, err
 }

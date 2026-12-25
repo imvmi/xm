@@ -58,7 +58,7 @@ func TestNotificationNewPostsBaselineDedupAndPrivacy(t *testing.T) {
 	seedMonitor(t, a, "alice")
 	id := "100"
 	a.scheduler.collect = func(ctx context.Context, cfg archive.Config, c archive.Cookies, user string, identity archive.TargetIdentity, n int, replies bool, save func(archive.Page) error) (archive.Collection, error) {
-		p := archive.Post{ID: id, Username: user, Text: "PRIVATE SECRET", QuoteID: "quote", Quote: &archive.Post{ID: "quote", Text: "PRIVATE QUOTE"}}
+		p := archive.Post{ID: id, Username: user, Text: "NEW POST BODY", Raw: json.RawMessage(`{"source":"RAW"}`), QuoteID: "quote", Quote: &archive.Post{ID: "quote", Text: "QUOTED BODY"}}
 		for range 2 {
 			if e := save(archive.Page{Posts: []archive.Post{p}}); e != nil {
 				return archive.Collection{}, e
@@ -77,8 +77,8 @@ func TestNotificationNewPostsBaselineDedupAndPrivacy(t *testing.T) {
 		t.Fatal(all)
 	}
 	raw, _ := json.Marshal(all)
-	if strings.Contains(string(raw), "PRIVATE") {
-		t.Fatal("private body sent")
+	if !strings.Contains(all[0].Message, "NEW POST BODY") || strings.Contains(string(raw), "QUOTED BODY") || strings.Contains(string(raw), "RAW") {
+		t.Fatal("expected only the post's own excerpt", all)
 	}
 	runCollection(t, a)
 	if len(events(t, a)) != 1 {

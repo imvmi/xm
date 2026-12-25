@@ -206,6 +206,7 @@
 .form-details summary:focus-visible,.monitor-preferences summary:focus-visible { outline:3px solid var(--accent); outline-offset:3px; border-radius:3px; }
 #view-notifications .notification-history { margin-top:28px; }
 #view-notifications .notification-delivery { padding:18px 0; gap:18px; }
+#view-notifications .notification-delivery p { white-space:pre-line; overflow-wrap:anywhere; }
 #view-notifications .notification-delivery strong { font-size:13px; font-weight:600; }
 #view-notifications .notification-delivery p { color:var(--muted); }
 #view-notifications #notification-deliveries>.notification-empty { border:0; padding:24px 12px; }
