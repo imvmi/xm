@@ -166,9 +166,12 @@ func TestVideoFullscreenControlsBrowser(t *testing.T) {
 	wait(`!v.paused && !!expandedVideoShell && !!document.fullscreenElement`)
 	click("video")
 	wait(`v.paused && !!expandedVideoShell && !!document.fullscreenElement`)
-	eval(`(()=>{window.savedTime=v.currentTime;return true})()`)
+	eval(`(()=>{window.savedTime=v.currentTime;window.entryID=history.state.xm;return true})()`)
+	if !eval(`history.state.xmViewer`) {
+		t.Fatal("expanded video has no history entry")
+	}
 	swipe("down")
-	wait(`!document.fullscreenElement && !expandedVideoShell`)
+	wait(`!document.fullscreenElement && !expandedVideoShell && !history.state.xmViewer`)
 	if !eval(`v===document.querySelector('video') && v.src===window.originalSource && v.paused && Math.abs(v.currentTime-window.savedTime)<.03 && document.body.style.overflow===''`) {
 		t.Fatal("fullscreen exit reset the video or left scrolling locked")
 	}
@@ -180,7 +183,17 @@ func TestVideoFullscreenControlsBrowser(t *testing.T) {
 	}
 	// Browser-initiated fullscreen exit (such as Escape) restores inline state.
 	eval(`(()=>{document.exitFullscreen();return true})()`)
-	wait(`!expandedVideoShell && !document.fullscreenElement && v.paused`)
+	wait(`!expandedVideoShell && !document.fullscreenElement && v.paused && !history.state.xmViewer`)
+	// Back only leaves the player, forward does not reopen or trap the page.
+	click("video")
+	wait(`!!document.fullscreenElement && !!expandedVideoShell && history.state.xmViewer`)
+	eval(`(()=>{history.back();return true})()`)
+	wait(`!expandedVideoShell && !document.fullscreenElement && !history.state.xmViewer`)
+	if !eval(`state.view==='home' && history.state.xm===entryID && v.isConnected && v.src===originalSource && v.currentTime===savedTime && document.body.style.overflow===''`) {
+		t.Fatal("back left the timeline or reset the video")
+	}
+	eval(`(()=>{history.forward();return true})()`)
+	wait(`!history.state.xmViewer && !viewerReturning && !expandedVideoShell`)
 	for _, width := range []int64{1280, 390} {
 		touchClicks = width == 390
 		opts := []chromedp.EmulateViewportOption{}
@@ -260,8 +273,12 @@ func TestVideoFullscreenControlsBrowser(t *testing.T) {
 				t.Fatal("speed selection was not applied")
 			}
 			eval(`(()=>{window.savedTime=v.currentTime;return true})()`)
-			swipe("down")
-			wait(`!expandedVideoShell`)
+			if theme == "light" {
+				swipe("down")
+			} else {
+				eval(`(()=>{history.back();return true})()`)
+			}
+			wait(`!expandedVideoShell && !history.state.xmViewer && !viewerReturning && state.view==='home' && history.state.xm===entryID`)
 			if !eval(`(()=>{const r=v.getBoundingClientRect();return Math.abs(r.width/r.height-16/9)<.05 && v.paused && v.currentTime===window.savedTime})()`) {
 				t.Fatal("inline video did not return to the reserved slot")
 			}
@@ -274,7 +291,7 @@ func TestVideoFullscreenControlsBrowser(t *testing.T) {
 	// Prefetch crosses the two text-heavy pages before the swipe. The next
 	// video is prepared silently, and its existing element is promoted.
 	wait(`state.postIDs.size===25 && document.querySelector('[data-post-id="100"] video')?.dataset.prefetch==='true'`)
-	eval(`(()=>{window.preparedVideo=document.querySelector('[data-post-id="100"] video');return true})()`)
+	eval(`(()=>{window.preparedVideo=document.querySelector('[data-post-id="100"] video');window.entries=history.length;return true})()`)
 	if !eval(`preparedVideo.hidden && preparedVideo.paused && preparedVideo.preload==='metadata'`) {
 		t.Fatal("speculative video became visible or played")
 	}
@@ -290,8 +307,15 @@ func TestVideoFullscreenControlsBrowser(t *testing.T) {
 	eval(`(()=>{window.lastShell=expandedVideoShell;return true})()`)
 	swipe("up")
 	wait(`!videoSwipePending && expandedVideoShell===lastShell`)
+	if !eval(`history.state.xmViewer && history.state.xm===entryID && history.length===entries`) {
+		t.Fatal("moving between videos added or dropped a history entry")
+	}
 	eval(`(()=>{location.hash='archive';return true})()`)
 	wait(`state.view==='archive' && !expandedVideoShell && v.paused && !v.getAttribute('src') && document.body.style.overflow===''`)
+
+	// Going back steps over the closed player to the timeline itself.
+	eval(`(()=>{history.back();return true})()`)
+	wait(`state.view==='home' && !history.state.xmViewer && history.state.xm===entryID && !expandedVideoShell && !state.postsLoading`)
 
 	// Save independent playback preferences through the actual settings form.
 	eval(`(()=>{location.hash='settings';return true})()`)

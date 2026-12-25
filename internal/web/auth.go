@@ -57,6 +57,7 @@ type auth struct {
 	sessions map[[32]byte]session
 	attempts map[string]attempt
 	secure   bool
+	file     string // empty keeps sessions in memory only
 }
 
 func randomToken() string { return base64.RawURLEncoding.EncodeToString(randomBytes(32)) }
@@ -116,7 +117,7 @@ func (a *auth) session(r *http.Request) (session, bool) {
 		return s, false
 	}
 	if time.Now().After(s.Expires) {
-		delete(a.sessions, key)
+		delete(a.sessions, key) // the saved copy is ignored and dropped by the next save
 		return session{}, false
 	}
 	return s, true
@@ -162,10 +163,19 @@ func (a *auth) login(w http.ResponseWriter, r *http.Request, ttlSeconds int) {
 			delete(a.sessions, k)
 		}
 	}
-	if len(a.sessions) >= 100 {
-		a.sessions = map[[32]byte]session{}
+	for len(a.sessions) >= maxSessions {
+		// Sign out the session that would end first.
+		var oldest [32]byte
+		var expires time.Time
+		for k, v := range a.sessions {
+			if expires.IsZero() || v.Expires.Before(expires) {
+				oldest, expires = k, v.Expires
+			}
+		}
+		delete(a.sessions, oldest)
 	}
 	a.sessions[sha256.Sum256([]byte(token))] = s
+	a.saveSessions()
 	a.mu.Unlock()
 	http.SetCookie(w, &http.Cookie{Name: "xm_session", Value: token, Path: "/", HttpOnly: true, Secure: a.secure || r.TLS != nil, SameSite: http.SameSiteStrictMode, MaxAge: ttlSeconds})
 	respond(w, 200, map[string]string{"csrf": s.CSRF})
@@ -174,6 +184,7 @@ func (a *auth) logout(w http.ResponseWriter, r *http.Request) {
 	if c, err := r.Cookie("xm_session"); err == nil {
 		a.mu.Lock()
 		delete(a.sessions, sha256.Sum256([]byte(c.Value)))
+		a.saveSessions()
 		a.mu.Unlock()
 	}
 	http.SetCookie(w, &http.Cookie{Name: "xm_session", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.secure || r.TLS != nil, SameSite: http.SameSiteStrictMode})

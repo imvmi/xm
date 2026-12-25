@@ -305,14 +305,14 @@ func (a *App) previewMigration(ctx context.Context, input migrationInput) (migra
 			}
 			p.Destination = input.Database.DisplayName() + " · " + input.Database.Host + " / " + input.Database.Name
 			p.RequiredBytes = 1 << 20
-			p.Warning = "维护期间暂停采集、通知和设置写入；复制全部数据并逐表校验后自动重启，需要重新登录。目标必须为空的 " + input.Database.DisplayName() + " 数据库，请确保远端有足够的数据和事务日志空间。源 SQLite 和原启动配置保留。"
+			p.Warning = "维护期间暂停采集、通知和设置写入；复制全部数据并逐表校验后自动重启，登录保持有效。目标必须为空的 " + input.Database.DisplayName() + " 数据库，请确保远端有足够的数据和事务日志空间。源 SQLite 和原启动配置保留。"
 			break
 		}
 		if err := a.store.DB.QueryRowContext(ctx, "SELECT COALESCE(SUM(data_length+index_length),0) FROM information_schema.tables WHERE table_schema=DATABASE()").Scan(&p.Bytes); err != nil {
 			return p, errors.New("无法估算数据库大小")
 		}
 		p.RequiredBytes = max(p.Bytes*3, 256<<20)
-		p.Warning = "维护期间暂停采集、通知和设置写入；等待当前任务结束后复制并逐表校验，随后重启应用，需要重新登录。原 " + cfg.Database.DisplayName() + " 和原启动配置保留，不覆盖已有 SQLite 文件。空间为估算值。"
+		p.Warning = "维护期间暂停采集、通知和设置写入；等待当前任务结束后复制并逐表校验，随后重启应用，登录保持有效。原 " + cfg.Database.DisplayName() + " 和原启动配置保留，不覆盖已有 SQLite 文件。空间为估算值。"
 	case "media":
 		if err := a.store.DB.QueryRowContext(ctx, "SELECT COUNT(*),COALESCE(SUM(bytes),0) FROM media WHERE storage_id=? AND status='done'", input.Source).Scan(&p.Items, &p.Bytes); err != nil {
 			return p, errors.New("无法读取媒体统计")

@@ -1,7 +1,7 @@
 'use strict';
 let imageGallery=[],imageIndex=0,galleryDrag=null,galleryTimer=null,galleryBusy=false,galleryTarget=null,galleryClosing=false,galleryOverflow='';
 let galleryTimeline=false,gallerySession=0,galleryLoading=false;
-let galleryZoom=1,galleryPanX=0,galleryPanY=0,galleryReturning=false;
+let galleryZoom=1,galleryPanX=0,galleryPanY=0,viewerReturning=false,pageLeaving=false;
 const galleryViewport=$('image-viewport'),galleryTrack=$('image-track');
 function galleryPosition(offset=0,animate=false){
  galleryTrack.classList.toggle('animating',animate);
@@ -72,23 +72,28 @@ function openGallery(images,index=0,timeline=false){
  if(!images.length)return;
  gallerySession++;galleryTimeline=timeline;galleryLoading=false;
  imageGallery=images;galleryDrag=null;showGalleryImage(index);
- if(!$('image-dialog').open){galleryOverflow=document.body.style.overflow;document.body.style.overflow='hidden';$('image-dialog').showModal();$('image-dialog').focus({preventScroll:true});enterGalleryHistory();}
+ if(!$('image-dialog').open){galleryOverflow=document.body.style.overflow;document.body.style.overflow='hidden';$('image-dialog').showModal();$('image-dialog').focus({preventScroll:true});enterViewerHistory();}
  requestGalleryPrefetch();
 }
-// The viewer is its own history entry, so the back button closes the picture
-// instead of leaving the page behind it.
-function enterGalleryHistory(){if(!history.state?.xmViewer)history.pushState({...history.state,xmViewer:true},'');}
-function leaveGalleryHistory(){if(history.state?.xmViewer&&!galleryReturning){galleryReturning=true;history.back();}}
+// The picture viewer and the expanded video share one history entry, so the back
+// button closes them instead of leaving the page behind them.
+function enterViewerHistory(){if(!history.state?.xmViewer)history.pushState({...history.state,xmViewer:true},'');}
+function leaveViewerHistory(){if(history.state?.xmViewer&&!viewerReturning&&!pageLeaving){viewerReturning=true;history.back();}}
 window.addEventListener('popstate',()=>{
- const returning=galleryReturning;galleryReturning=false;
+ const returning=viewerReturning;viewerReturning=false;
  if(history.state?.xmViewer){
   // Moving forward into, or back over, a viewer that has already closed.
-  if(!$('image-dialog').open)leaveGalleryHistory();
- }else if($('image-dialog').open){
-  if(returning)enterGalleryHistory();else $('image-dialog').close();
+  if(!mediaViewerOpen())leaveViewerHistory();
+ }else if(mediaViewerOpen()){
+  if(returning)enterViewerHistory();
+  else{closeTimelineGallery();collapseExpandedVideo();}
  }
 });
-if(history.state?.xmViewer)leaveGalleryHistory();
+// Closing a viewer while the page unloads must not start another navigation;
+// its entry is dropped when the page is shown or loaded again.
+window.addEventListener('pagehide',()=>{pageLeaving=true;});
+window.addEventListener('pageshow',event=>{pageLeaving=false;if(event.persisted&&!mediaViewerOpen())leaveViewerHistory();});
+if(history.state?.xmViewer)leaveViewerHistory();
 function settleGallery(delta=0){
  if(galleryBusy||!imageGallery.length)return;
  if(galleryLoading&&delta)return;
@@ -196,7 +201,7 @@ $('image-close').addEventListener('click',()=>$('image-dialog').close());
 window.addEventListener('resize',()=>{galleryDrag=null;if($('image-dialog').open){if(galleryClosing)$('image-dialog').close();else showGalleryImage(galleryTarget??imageIndex);}});
 window.visualViewport?.addEventListener('resize',()=>{galleryViewport.style.touchAction=window.visualViewport.scale>1.01?'auto':'pinch-zoom';});
 $('image-dialog').addEventListener('close',()=>{
- gallerySession++;galleryTimeline=false;galleryLoading=false;clearGalleryPrefetch();leaveGalleryHistory();resetGalleryZoom();
+ gallerySession++;galleryTimeline=false;galleryLoading=false;clearGalleryPrefetch();leaveViewerHistory();resetGalleryZoom();
  clearTimeout(galleryTimer);galleryTimer=null;galleryBusy=false;galleryTarget=null;galleryDrag=null;galleryClosing=false;
  imageGallery=[];imageIndex=0;galleryPosition();galleryVerticalPosition();
  for(const id of ['large-image','gallery-before','gallery-after'])$(id).removeAttribute('src');

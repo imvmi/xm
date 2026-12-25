@@ -179,5 +179,5 @@ $('migration-acknowledge').addEventListener('click',()=>action($('migration-ackn
 setInterval(async()=>{
  if(!state.authenticated||state.view!=='settings'||document.hidden||migrationRefreshing)return;
  migrationRefreshing=true;
- try{await refreshMigrations();}catch(e){$('migration-error').textContent=migrationState?.job?.kind==='database'?'数据库切换可能正在重启；请稍候刷新并重新登录。':e.message;}finally{migrationRefreshing=false;}
+ try{await refreshMigrations();}catch(e){$('migration-error').textContent=migrationState?.job?.kind==='database'?'数据库切换可能正在重启；请稍候刷新页面。':e.message;}finally{migrationRefreshing=false;}
 },2000);

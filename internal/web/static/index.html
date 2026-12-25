@@ -139,7 +139,7 @@
         <section id="settings-account" class="settings-section" role="tabpanel" aria-labelledby="settings-tab-account">
           <div class="panel"><div class="panel-heading"><div><h2>系统登录</h2><p>设置 XM 管理员登录后的有效期。</p></div></div><div class="panel-body">
             <form id="session-settings-form"><label for="session-ttl-seconds">系统登录有效期</label><select id="session-ttl-seconds" aria-describedby="session-ttl-help"><option value="3600">1 小时</option><option value="43200" selected>12 小时（默认）</option><option value="86400">1 天</option><option value="604800">7 天</option><option value="2592000">30 天</option></select>
-              <p id="session-ttl-help" class="field-help">从登录成功开始计时，操作不会自动续期。修改后下次登录生效，当前登录保持原到期时间；服务重启后需重新登录。</p>
+              <p id="session-ttl-help" class="field-help">从登录成功开始计时，操作不会自动续期。修改后下次登录生效，当前登录保持原到期时间；重启服务不影响登录。</p>
               <button class="button primary" type="submit">保存登录设置</button><p id="session-settings-result" class="field-help" role="status"></p>
             </form>
           </div></div>
@@ -430,7 +430,7 @@
           <div class="panel"><div class="panel-heading"><div><h2>自动更新</h2><p>每 6 小时检查一次，有新版本时自动下载安装。</p></div></div><div class="panel-body">
             <label class="check-label"><input id="update-auto" type="checkbox" aria-describedby="update-auto-help">自动下载并安装新版本</label>
             <p id="update-auto-help" class="field-help">下载后会校验 SHA-256，并试运行新程序确认版本。之后暂停启动新任务，等正在执行的采集任务、数据迁移和链接解析结束，再替换程序并重启；排队中的任务在重启后继续执行。</p>
-            <p class="field-help">重启在原进程内完成（Linux / macOS 进程号不变），supervisord、systemd 等进程管理器不会把它视为退出。原程序保留为同目录下的 <code>xm.old</code>，可用于手动回退，下次更新时覆盖。重启后需要重新登录。程序所在目录需要可写；访问 GitHub 时使用「爬虫」中配置的代理。新版本可能升级数据库结构，重要数据请定期备份。</p>
+            <p class="field-help">重启在原进程内完成（Linux / macOS 进程号不变），supervisord、systemd 等进程管理器不会把它视为退出。原程序保留为同目录下的 <code>xm.old</code>，可用于手动回退，下次更新时覆盖。重启后保持登录。程序所在目录需要可写；访问 GitHub 时使用「爬虫」中配置的代理。新版本可能升级数据库结构，重要数据请定期备份。</p>
             <p id="update-auto-result" class="field-help" role="status" aria-live="polite"></p>
           </div></div>
         </section>
