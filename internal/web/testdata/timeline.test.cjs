@@ -408,6 +408,18 @@ test('a match far into a long post opens the full text',()=>{
  f.$('search').value='目标';assert.match(f.ctx.postHTML(post),/<div class="post-text expanded">.*<mark>目标<\/mark>.*收起全文/);
  f.$('search').value='长';assert.doesNotMatch(f.ctx.postHTML(post),/post-text expanded/);
 });
+test('short texts with many lines can be expanded and never scroll inside the card',()=>{
+ const f=linkFixture(),html=text=>f.ctx.postHTML({id:'1',username:'alice',media:[],text});
+ const lines=n=>Array.from({length:n},(_,i)=>'第'+(i+1)+'行').join('\n');
+ assert.doesNotMatch(html(lines(12)),/expand-text/);
+ assert.match(html(lines(13)),/<div class="post-text">[^]*展开全文/);
+ // Wrapped lines count too, full-width characters being about twice as wide.
+ assert.match(html(Array(7).fill('宽'.repeat(37)).join('\n').slice(0,260)),/展开全文/);
+ assert.doesNotMatch(html(Array(7).fill('n'.repeat(36)).join('\n').slice(0,260)),/expand-text/);
+ f.$('search').value='第20行';assert.match(html(lines(20)),/post-text expanded/);
+ f.$('search').value='第2行';assert.doesNotMatch(html(lines(20)),/post-text expanded/);
+ for(const file of ['app.css','profile.css'])assert.doesNotMatch(fs.readFileSync(path.join(__dirname,'../static',file),'utf8'),/\.post-text\s*\{[^}]*overflow:auto/);
+});
 test('a date range covers whole local days in either order',async()=>{
  const f=fixture();f.$('date-from').value='2026-10-03';f.$('date-to').value='2026-10-01';
  const pending=f.ctx.refreshPosts(),q=new URLSearchParams(f.requests[0].query.split('?')[1]);

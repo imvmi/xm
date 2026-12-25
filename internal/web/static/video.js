@@ -126,6 +126,7 @@ function syncVideoControls(video){
  full.innerHTML=videoIcon(expanded?'collapse':'expand');full.setAttribute('aria-label',expanded?'返回时间线内嵌视频':'全屏显示');
  video.setAttribute('aria-label',expanded?`${paused?'点击继续播放':'点击暂停'}；左右滑动调整进度，上滑观看下一条，下滑返回时间线`:'点击全屏显示视频');video.setAttribute('aria-expanded',String(expanded));
 }
+// keepPrefetch is the video that takes over, which also keeps the history entry.
 function collapseExpandedVideo(restoreFocus=true,keepPrefetch=null){
  clearVideoPrefetch(keepPrefetch);videoPrefetchOwner=null;
  const shell=expandedVideoShell;if(!shell)return;
@@ -138,11 +139,11 @@ function collapseExpandedVideo(restoreFocus=true,keepPrefetch=null){
  video.loop=state.settings?.video_loop===true;
  if(state.settings?.video_timeline_autoplay===true)timelineAutoVideo=video;
  if(restoreFocus&&video.isConnected)video.focus({preventScroll:true});
- if(!keepPrefetch)observeTimelineEnd();
+ if(!keepPrefetch){observeTimelineEnd();if(typeof leaveViewerHistory==='function')leaveViewerHistory();}
 }
 function expandTimelineVideo(video){
  const shell=video.closest('.video-shell');if(!shell||expandedVideoShell===shell)return;
- if(expandedVideoShell)collapseExpandedVideo(false);
+ if(expandedVideoShell)collapseExpandedVideo(false,video);
  clearTimelinePreload(video);
  if(timelineAutoVideo&&timelineAutoVideo!==video)timelineAutoVideo.pause();
  timelineAutoVideo=null;
@@ -151,6 +152,7 @@ function expandTimelineVideo(video){
  video.loop=state.settings?.video_loop===true&&state.settings?.video_auto_next!==true;
  shell.classList.add('video-expanded');shell.setAttribute('role','dialog');shell.setAttribute('aria-modal','true');shell.setAttribute('aria-label','视频播放器');
  syncVideoControls(video);video.focus({preventScroll:true});
+ if(typeof enterViewerHistory==='function')enterViewerHistory();
  requestVideoPrefetch();
  // Keep the video in place (and keep its currentTime). iPhone/denied fullscreen
  // uses the fixed viewport layout instead of the OS player that intercepts taps.

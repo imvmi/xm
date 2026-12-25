@@ -342,10 +342,16 @@ function highlightSearch(html){
  if(!highlightPattern)return html;
  return html.split(/(<[^>]*>)/).map((part,i)=>i%2?part:part.replace(highlightPattern,(whole,hit)=>hit?`<mark>${hit}</mark>`:whole)).join('');
 }
+// Estimated for the widest layout, where a line holds about 36 full-width or 65
+// Latin characters. Narrow screens wrap earlier, so a long text is long there too.
+function postTextLines(text){
+ return text.split('\n').reduce((lines,line)=>lines+Math.max(1,Math.ceil([...line].reduce((width,char)=>width+(char.codePointAt(0)<0x2e80?.55:1),0)/36)),0);
+}
 function postTextHTML(text,post,className){
- const html=highlightSearch(linkify(text,post.links,post.mentions)),long=text.length>260;
+ const html=highlightSearch(linkify(text,post.links,post.mentions)),long=text.length>260||postTextLines(text)>12;
  // A match below the fold of a long post would otherwise stay invisible.
- const open=long&&html.replace(/<(?!mark>)[^>]*>/g,'').indexOf('<mark>')>150;
+ const plain=long?html.replace(/<(?!mark>)[^>]*>/g,''):'',match=plain.indexOf('<mark>');
+ const open=match>150||match>0&&postTextLines(plain.slice(0,match))>9;
  return `<div class="${className}${open?' expanded':''}">${html}</div>${long?`<button class="expand-text" type="button">${open?'收起全文':'展开全文'}</button>`:''}`;
 }
 let bookmarkRevision=0,bookmarkSession=0;

@@ -66,7 +66,7 @@ func TestTimelineHistoryAndViewerBrowser(t *testing.T) {
 		until := time.Now().Add(7 * time.Second)
 		for !eval(js) {
 			if time.Now().After(until) {
-				detail, _ := chromedp.Run(browser, chromedp.Evaluate[string](`JSON.stringify({at:window.at,home:window.homeID,returning:galleryReturning,hash:location.hash,history:history.state,id:historyEntryID,view:state.view,focus:state.focusPost,loading:state.postsLoading,scroll:scrollY,offset:state.offset,search:$('search').value,open:$('image-dialog').open,index:imageIndex,zoom:galleryZoom})`))
+				detail, _ := chromedp.Run(browser, chromedp.Evaluate[string](`JSON.stringify({at:window.at,home:window.homeID,returning:viewerReturning,hash:location.hash,history:history.state,id:historyEntryID,view:state.view,focus:state.focusPost,loading:state.postsLoading,scroll:scrollY,offset:state.offset,search:$('search').value,open:$('image-dialog').open,index:imageIndex,zoom:galleryZoom})`))
 				t.Fatal("UI timeout", js, detail)
 			}
 			time.Sleep(20 * time.Millisecond)
@@ -166,7 +166,7 @@ func TestTimelineHistoryAndViewerBrowser(t *testing.T) {
 	do(`history.back()`)
 	wait(`!$('image-dialog').open&&!history.state.xmViewer&&state.view==='home'&&scrollY===window.at&&history.state.xm===window.homeID`)
 	do(`history.forward()`)
-	wait(`!history.state.xmViewer&&!galleryReturning&&!$('image-dialog').open`)
+	wait(`!history.state.xmViewer&&!viewerReturning&&!$('image-dialog').open`)
 	do(`document.querySelector('[data-image]').click()`)
 	wait(`$('image-dialog').open&&history.state.xmViewer&&$('large-image').naturalWidth===1600`)
 	if eval(`matchMedia('(hover:hover) and (pointer:fine)').matches`) {

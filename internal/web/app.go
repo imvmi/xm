@@ -75,6 +75,7 @@ func New(path string, cfg archive.Config, s *archive.Store, secure bool) (*App, 
 	if err != nil {
 		return nil, err
 	}
+	auth.loadSessions(cfg.DataDir)
 	if err = s.SetSQLiteReadConnections(cfg.SQLiteReadConnections); err != nil {
 		return nil, err
 	}

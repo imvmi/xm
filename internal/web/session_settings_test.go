@@ -66,8 +66,8 @@ func TestSessionSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer restarted.scheduler.closeSession()
-	if _, ok := restarted.auth.session(r); ok {
-		t.Fatal("restart retained an in-memory session")
+	if s, ok := restarted.auth.session(r); !ok || s.CSRF != original.CSRF || !s.Expires.Equal(original.Expires) {
+		t.Fatal("restart lost or changed an active session")
 	}
 	if fresh := login(t, restarted); fresh.cookie.MaxAge != 2592000 {
 		t.Fatal("restart lost login lifetime")
