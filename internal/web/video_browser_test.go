@@ -363,4 +363,25 @@ func TestVideoFullscreenControlsBrowser(t *testing.T) {
 	}
 	eval(`(()=>{location.hash='archive';return true})()`)
 	wait(`state.view==='archive' && !expandedVideoShell && timelinePreloadedVideos.size===0 && !preloaded.getAttribute('src')`)
+	// The detail page must not trap the fallback player below the bottom navigation
+	// or anchor it to the scrolled feed instead of the viewport.
+	if err := chromedp.Do(browser, chromedp.EmulateViewport(390, 844, chromedp.EmulateTouch)); err != nil {
+		t.Fatal(err)
+	}
+	eval(`(()=>{Element.prototype.requestFullscreen=()=>Promise.reject(new Error('fixture: fullscreen denied'));location.hash='post/200';return true})()`)
+	wait(`state.focusPost==='200' && !state.postsLoading && !!document.querySelector('[data-post-id="200"] .video-load') && $('thread-replies-status')`)
+	eval(`(()=>{$('posts').style.paddingBottom='1200px';window.scrollTo(0,90);document.querySelector('[data-post-id="200"] .video-load').click();return true})()`)
+	wait(`!!expandedVideoShell && scrollY>0 && expandedVideoShell.querySelector('video').readyState>=2`)
+	if dir := os.Getenv("XM_UI_SCREENSHOT_DIR"); dir != "" {
+		shot, err := chromedp.Run(browser, chromedp.CaptureScreenshot())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "video-detail-390.png"), shot, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !eval(`(()=>{const r=expandedVideoShell.getBoundingClientRect(),nav=document.querySelector('.sidebar nav').getBoundingClientRect();return Math.abs(r.top)<1 && Math.abs(r.left)<1 && Math.abs(r.height-innerHeight)<2 && nav.height>0 && expandedVideoShell.contains(document.elementFromPoint(nav.x+nav.width/2,nav.y+nav.height/2))})()`) {
+		t.Fatal("detail page player is covered by navigation or misplaced after scrolling")
+	}
 }
