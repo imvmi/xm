@@ -33,6 +33,31 @@ func timelineRanges(db *database.DB, id, before string) []postRange {
 	}
 }
 
+// timelineSpans also stops at the first ID of a date range. Each span is one
+// index seek, like the cursor's.
+func timelineSpans(db *database.DB, id, before, from string) []postRange {
+	if from == "" {
+		return timelineRanges(db, id, before)
+	}
+	length := timelineIDLength(db, id)
+	order := length + " DESC," + id + " DESC"
+	last := postRange{" AND " + length + "=? AND " + id + ">=?", id + " DESC", []any{len(from), from}}
+	if before == "" {
+		return []postRange{{" AND " + length + ">?", order, []any{len(from)}}, last}
+	}
+	if len(before) < len(from) {
+		return nil
+	}
+	if len(before) == len(from) {
+		return []postRange{{last.clause + " AND " + id + "<?", last.order, append(last.args, before)}}
+	}
+	return []postRange{
+		{" AND " + length + "=? AND " + id + "<?", id + " DESC", []any{len(before), before}},
+		{" AND " + length + "<? AND " + length + ">?", order, []any{len(before), len(from)}},
+		last,
+	}
+}
+
 func markRanges(list markedList, before string) ([]postRange, error) {
 	order := "b.created_at DESC,b.post_id DESC"
 	if before == "" {

@@ -224,7 +224,7 @@ func TestLargeTimelineUsesOrderedIndexes(t *testing.T) {
 			}
 		}
 	}
-	filter, args := postFilter("fixture", "photo", false)
+	filter, args := postFilter(a.store.DB, "fixture", "photo", false)
 	for _, tc := range []struct{ query, index string }{
 		{"SELECT p.id FROM posts p WHERE " + rootPostSQL + filter + " ORDER BY length(p.id) DESC,p.id DESC LIMIT 25", "posts_timeline"},
 		{"SELECT p.id FROM target_posts t JOIN posts p ON p.id=t.post_id WHERE t.target='alice'" + filter + " ORDER BY length(t.post_id) DESC,t.post_id DESC LIMIT 25", "target_posts_timeline"},

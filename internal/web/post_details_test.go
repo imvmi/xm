@@ -36,7 +36,7 @@ func TestPostLinksMentionsAndReposts(t *testing.T) {
 	seedLinkedPosts(t, a)
 	page := func(section string, hide bool) []PostView {
 		t.Helper()
-		list, err := listTimelinePage(context.Background(), a.store.DB, "", "", "", section, 0, 20, "", false, hide)
+		list, err := listTimeline(context.Background(), a.store.DB, timelineQuery{Section: section, Limit: 20, HideReposts: hide})
 		if err != nil {
 			t.Fatal(err)
 		}

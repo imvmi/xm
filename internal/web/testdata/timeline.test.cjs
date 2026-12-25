@@ -392,3 +392,26 @@ test('hiding reposts applies to timelines but not to bookmarks or excerpts',asyn
  f.state.timelineTab='bookmarks';pending=f.ctx.refreshPosts();
  assert.doesNotMatch(f.requests[1].query,/reposts=/);f.requests[1].resolve(f.page(['1'],1));await pending;
 });
+test('search terms are highlighted in text without touching links or entities',()=>{
+ const f=linkFixture();
+ assert.deepEqual([...f.ctx.searchTerms('  Go\u3000性能 go "Go 1.27" “整 句” 5" "" ')],['go','性能','Go 1.27','整 句','5"']);
+ f.$('search').value='amp GO href <b> @bob';
+ const html=f.ctx.highlightSearch(f.ctx.linkify('Go & <b> https://go.test/href @Bob',[],{bob:'bob'}));
+ assert.match(html,/^<mark>Go<\/mark> &amp; <mark>&lt;b&gt;<\/mark> /);
+ assert.match(html,/href="https:\/\/go.test\/href" target="_blank" rel="noopener noreferrer">https:\/\/<mark>go<\/mark>.test\/<mark>href<\/mark><\/a>/);
+ assert.match(html,/<a class="text-link" href="#user\/bob"><mark>@Bob<\/mark><\/a>/);
+ f.state.focusPost='1';assert.doesNotMatch(f.ctx.highlightSearch('Go'),/mark/);
+});
+test('a match far into a long post opens the full text',()=>{
+ const f=linkFixture(),post={id:'1',username:'alice',media:[],text:'长'.repeat(280)+'目标'};
+ assert.match(f.ctx.postHTML(post),/<div class="post-text">.*展开全文/);
+ f.$('search').value='目标';assert.match(f.ctx.postHTML(post),/<div class="post-text expanded">.*<mark>目标<\/mark>.*收起全文/);
+ f.$('search').value='长';assert.doesNotMatch(f.ctx.postHTML(post),/post-text expanded/);
+});
+test('a date range covers whole local days in either order',async()=>{
+ const f=fixture();f.$('date-from').value='2026-10-03';f.$('date-to').value='2026-10-01';
+ const pending=f.ctx.refreshPosts(),q=new URLSearchParams(f.requests[0].query.split('?')[1]);
+ assert.equal(Number(q.get('since')),new Date(2026,9,1).getTime());
+ assert.equal(Number(q.get('until')),new Date(2026,9,4).getTime());
+ f.requests[0].resolve(f.page(['1'],1));await pending;
+});

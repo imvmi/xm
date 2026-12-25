@@ -83,7 +83,7 @@ func externalOpenAPI() map[string]any {
 		if strings.HasSuffix(path, "/timeline") {
 			addQuery("section", map[string]any{"type": "string", "enum": []string{"posts", "replies", "media"}})
 			addQuery("kind", map[string]any{"type": "string", "enum": []string{"photo", "video", "animated_gif"}})
-			addQuery("q", map[string]any{"type": "string", "maxLength": 500})
+			addQuery("q", map[string]any{"type": "string", "maxLength": 500, "description": "空格分隔的多个关键词需同时匹配（最多 10 个），用双引号包住可匹配整句。"})
 			addQuery("count", map[string]any{"type": "string", "enum": []string{"0", "1"}, "default": "0"})
 		}
 		responses := map[string]any{}

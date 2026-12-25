@@ -20,9 +20,10 @@ function saveTimelineEntry(){
  if(!historyEntryID||!['home','user'].includes(state.view))return;
  // A page left before it finished restoring keeps its earlier snapshot.
  if(restoringEntryID===historyEntryID&&timelineSnapshots.has(historyEntryID))return;
+ if(typeof rememberReadPosition==='function')rememberReadPosition();
  const loaded=!!state.postsQuery&&state.postsQuery===timelineQueryKey()&&!threadContextLoading&&!threadRepliesLoading;
  const saved={view:state.view,target:state.target,focus:state.focusPost,time:Date.now(),scroll:scrollY,anchor:scrollY>0?timelineAnchor():null,
-  tab:state.timelineTab,search:$('search').value,kind:$('kind-filter').value,query:timelineQueryKey(),
+  tab:state.timelineTab,search:$('search').value,kind:$('kind-filter').value,from:$('date-from').value,to:$('date-to').value,query:timelineQueryKey(),
   offset:state.offset,cursor:state.cursor,total:state.total,hasMore:state.hasMore,ids:[...state.postIDs],nodes:null,
   thread:{next:threadContextNext,cursor:threadReplyCursor,more:threadRepliesMore,context:[...threadContextSeen],replies:[...threadReplySeen]}};
  if(loaded){
@@ -84,6 +85,7 @@ async function restoreTimeline(saved,request){
    threadContextSeen=new Set(thread.context);threadReplySeen=new Set(thread.replies);
   }
   updateTimelineEmpty();updateTimelineLoader();
+  if(typeof checkNewPosts==='function')void checkNewPosts();
  }else{
   // The archive changed or the list was dropped from memory: read it again, as
   // far down as it was, with an upper bound on the number of pages.

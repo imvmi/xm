@@ -1,0 +1,27 @@
+/* New posts, the last reading position, dates and search matches. */
+.timeline-notice { position:sticky;top:68px;z-index:3;display:flex;justify-content:center;flex-wrap:wrap;gap:8px;padding:6px 12px 10px;pointer-events:none; }
+.timeline-notice[hidden],.timeline-notice button[hidden] { display:none; }
+.timeline-notice button { min-height:40px;padding:0 16px;border:0;border-radius:999px;background:#0b6fb3;color:#fff;font:inherit;font-size:13px;font-weight:600;box-shadow:0 2px 10px #0003;cursor:pointer;pointer-events:auto; }
+.timeline-notice button:hover { background:#095d97; }
+#read-return,.timeline-notice .notice-close { border:1px solid var(--line);background:var(--paper);color:var(--ink); }
+:is(#read-return,.timeline-notice .notice-close):hover { background:var(--hover); }
+.timeline-notice .notice-close { width:40px;padding:0;font-size:18px;font-weight:400; }
+.read-marker { display:flex;align-items:center;gap:12px;padding:10px 16px;border-bottom:1px solid var(--line);color:#0b6fb3;font-size:12px;font-weight:600; }
+.read-marker::before,.read-marker::after { content:"";flex:1;height:1px;background:currentColor;opacity:.4; }
+html[data-theme=dark] .read-marker { color:#1d9bf0; }
+.timeline-posts mark { border-radius:3px;background:#ffe58a;color:#0f1419; }
+html[data-theme=dark] .timeline-posts mark { background:#6b5300;color:#fff; }
+:is(#view-user,#view-home) .timeline-filters { flex-wrap:wrap; }
+:is(#view-user,#view-home) .timeline-filters .search-box { flex:1 1 200px; }
+.filter-toggle.active { border-color:#1d9bf0;background:#1d9bf01f;color:#0b6fb3; }
+html[data-theme=dark] .filter-toggle.active { color:#1d9bf0; }
+.date-range { display:flex;flex:1 0 100%;flex-wrap:wrap;align-items:center;gap:8px;color:var(--muted);font-size:13px; }
+.date-range[hidden] { display:none; }
+:is(#view-user,#view-home) .timeline-filters .date-range input { flex:0 1 150px;min-width:0;min-height:40px;padding:4px 10px;border:1px solid var(--line);border-radius:10px;background:var(--paper);color:var(--ink);font-size:13px; }
+.date-range .text-button { min-height:40px; }
+@media(max-width:760px) {
+  .timeline-notice { top:58px; }
+  :is(#view-user,#view-home) .timeline-filters .search-box { flex:1 0 100%; }
+  :is(#view-user,#view-home) .timeline-filters>:is(select,.filter-toggle) { flex:1 1 0;width:auto; }
+  :is(#view-user,#view-home) .timeline-filters .date-range input { flex:1 1 calc(50% - 20px);padding:4px 8px;font-size:16px; }
+}
