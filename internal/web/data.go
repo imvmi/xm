@@ -294,52 +294,78 @@ func listPosts(ctx context.Context, db *database.DB, target, query, kind, sectio
 }
 
 func listPostsPage(ctx context.Context, db *database.DB, target, query, kind, section string, offset, limit int, before string, count bool) (PostList, error) {
-	return listTimelinePage(ctx, db, target, query, kind, section, offset, limit, before, count, false)
+	return listTimeline(ctx, db, timelineQuery{Target: target, Query: query, Kind: kind, Section: section, Offset: offset, Limit: limit, Before: before, Count: count})
 }
 
-// listTimelinePage can leave out reposts. Bookmarks and excerpts are picked by
-// hand, so they always keep them.
-func listTimelinePage(ctx context.Context, db *database.DB, target, query, kind, section string, offset, limit int, before string, count, hideReposts bool) (PostList, error) {
-	if section == "bookmarks" {
-		return listBookmarkedPosts(ctx, db, target, query, kind, offset, limit, before, count)
-	}
-	if section == "excerpts" {
-		return listExcerptPosts(ctx, db, query, kind, offset, limit, before, count)
-	}
-	result := PostList{Items: []PostView{}, Offset: offset, Limit: limit}
-	from, where, orderID, args := timelineSource(db, target, false, section == "following")
-	_, pageWhere, _, _ := timelineSource(db, target, true, section == "following")
-	sectionWhere := ""
+type timelineQuery struct {
+	Target, Query, Kind, Section string
+	Offset, Limit                int
+	Before                       string
+	Count, HideReposts           bool
+	Since, Until                 int64 // Unix milliseconds; Until is exclusive.
+}
 
-	switch section {
+// conditions returns the section, repost, search and media conditions.
+func (q timelineQuery) conditions(db *database.DB) (string, []any) {
+	where := ""
+	switch q.Section {
 	case "posts":
-		sectionWhere = " AND " + rootPostSQL
+		where = " AND " + rootPostSQL
 	case "replies":
-		sectionWhere = " AND p.reply_to<>''"
+		where = " AND p.reply_to<>''"
 	}
-	if hideReposts && section != "bookmarks" && section != "excerpts" {
-		sectionWhere += " AND length(p.repost_id)=0"
+	if q.HideReposts {
+		where += " AND length(p.repost_id)=0"
 	}
-	filter, filterArgs := postFilterForDB(db, query, kind, section == "media")
-	where += sectionWhere + filter
-	pageWhere += sectionWhere + filter
+	filter, args := postFilterForDB(db, q.Query, q.Kind, q.Section == "media")
+	return where + filter, args
+}
+
+// Bookmarks and excerpts are picked by hand, so they always keep reposts.
+func listTimeline(ctx context.Context, db *database.DB, q timelineQuery) (PostList, error) {
+	switch q.Section {
+	case "bookmarks":
+		return listMarkedPosts(ctx, db, bookmarkMarks, q)
+	case "excerpts":
+		// Excerpts belong to no account, so the list is global only.
+		q.Target = ""
+		return listMarkedPosts(ctx, db, excerptMarks, q)
+	}
+	offset, limit, before := q.Offset, q.Limit, q.Before
+	result := PostList{Items: []PostView{}, Offset: offset, Limit: limit}
+	from, where, orderID, args := timelineSource(db, q.Target, false, q.Section == "following")
+	_, pageWhere, _, _ := timelineSource(db, q.Target, true, q.Section == "following")
+	filter, filterArgs := q.conditions(db)
+	where += filter
+	pageWhere += filter
 	args = append(args, filterArgs...)
+	first, end := postDateBounds(q.Since, q.Until)
 	result.Total = -1
-	if count {
-		if err := db.QueryRowContext(ctx, "SELECT COUNT(*)"+from+where, args...).Scan(&result.Total); err != nil {
+	if q.Count {
+		dates, dateArgs := postIDClause(db, orderID, first, end)
+		if err := db.QueryRowContext(ctx, "SELECT COUNT(*)"+from+where+dates, append(append([]any{}, args...), dateArgs...)...).Scan(&result.Total); err != nil {
 			return result, err
 		}
 	}
 	// Seek both parts of the compound index. An OR over different ID lengths
 	// can scan every same-length ID before the cursor on SQLite/MySQL.
-	ranges := timelineRanges(db, orderID, before)
-	if before != "" {
+	var ranges []postRange
+	if before == "" && offset > 0 {
+		// An offset counts across the whole list, so it needs a single query.
+		dates, dateArgs := postIDClause(db, orderID, first, end)
+		ranges = timelineRanges(db, orderID, "")
+		ranges[0].clause, ranges[0].args = dates, dateArgs
+	} else {
 		offset = 0
+		if before == "" {
+			before = end
+		}
+		ranges = timelineSpans(db, orderID, before, first)
 	}
 	for _, span := range ranges {
 		pageArgs := append(append([]any{}, args...), span.args...)
 		pageArgs = append(pageArgs, limit+1-len(result.Items), offset)
-		rows, err := db.QueryContext(ctx, "SELECT "+postColumns+timelinePageSource(db, target)+pageWhere+span.clause+" ORDER BY "+span.order+" LIMIT ? OFFSET ?", pageArgs...)
+		rows, err := db.QueryContext(ctx, "SELECT "+postColumns+timelinePageSource(db, q.Target)+pageWhere+span.clause+" ORDER BY "+span.order+" LIMIT ? OFFSET ?", pageArgs...)
 		if err != nil {
 			return result, err
 		}
@@ -371,6 +397,24 @@ func listTimelinePage(ctx context.Context, db *database.DB, target, query, kind,
 		return result, err
 	}
 	return result, nil
+}
+
+// countPostsFrom counts the posts of a timeline from one ID upwards. A page
+// that knows how many of those it shows learns how many it is missing.
+func countPostsFrom(ctx context.Context, db *database.DB, q timelineQuery, from string) (int, error) {
+	_, where, orderID, args := timelineSource(db, q.Target, true, q.Section == "following")
+	filter, filterArgs := q.conditions(db)
+	args = append(args, filterArgs...)
+	total := 0
+	for _, span := range timelineSpans(db, orderID, "", from) {
+		var n int
+		err := db.QueryRowContext(ctx, "SELECT COUNT(*)"+timelinePageSource(db, q.Target)+where+filter+span.clause, append(append([]any{}, args...), span.args...)...).Scan(&n)
+		if err != nil {
+			return 0, err
+		}
+		total += n
+	}
+	return total, nil
 }
 
 type UserView struct {

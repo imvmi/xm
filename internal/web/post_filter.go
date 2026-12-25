@@ -9,13 +9,14 @@ import "xm/internal/database"
 const relatedPostSQL = `WITH RECURSIVE related(id) AS (
  SELECT p.id UNION SELECT q.quote_id FROM related r JOIN posts q ON q.id=r.id WHERE q.quote_id<>'') `
 
-func postFilter(query, kind string, mediaOnly bool) (string, []any) {
+func postFilter(db *database.DB, query, kind string, mediaOnly bool) (string, []any) {
 	where := ""
 	args := []any{}
-	if query != "" {
+	for _, term := range searchTerms(query) {
+		match, matchArgs := searchTermSQL(db, "q", term)
 		where += " AND EXISTS (" + relatedPostSQL + `SELECT 1 FROM related r JOIN posts q ON q.id=r.id
- WHERE +q.hidden_at=0 AND (instr(lower(q.text),lower(?))>0 OR instr(lower(q.username),lower(?))>0))`
-		args = append(args, query, query)
+ WHERE +q.hidden_at=0 AND ` + match + ")"
+		args = append(args, matchArgs...)
 	}
 	// Keep media correlated to each related ID. A flattened join can make
 	// SQLite build a temporary index over every asset of the requested kind.
@@ -42,7 +43,7 @@ func postFilter(query, kind string, mediaOnly bool) (string, []any) {
 // final membership check can still correlate to the current timeline row.
 func postFilterForDB(db *database.DB, query, kind string, mediaOnly bool) (string, []any) {
 	if !db.MariaDB {
-		return postFilter(query, kind, mediaOnly)
+		return postFilter(db, query, kind, mediaOnly)
 	}
 	matches := func(seed string) string {
 		return `EXISTS (WITH RECURSIVE matching(id) AS (` + seed + `
@@ -51,9 +52,10 @@ func postFilterForDB(db *database.DB, query, kind string, mediaOnly bool) (strin
 	}
 	where := ""
 	args := []any{}
-	if query != "" {
-		where += " AND " + matches("SELECT id FROM posts WHERE +hidden_at=0 AND (instr(lower(text),lower(?))>0 OR instr(lower(username),lower(?))>0)")
-		args = append(args, query, query)
+	for _, term := range searchTerms(query) {
+		match, matchArgs := searchTermSQL(db, "s", term)
+		where += " AND " + matches("SELECT s.id FROM posts s WHERE +s.hidden_at=0 AND "+match)
+		args = append(args, matchArgs...)
 	}
 	seed := "SELECT post_id FROM media WHERE status<>'deleted'"
 	if mediaOnly && kind != "photo" && kind != "video" && kind != "animated_gif" && kind != "media" {

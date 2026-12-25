@@ -159,7 +159,7 @@ async function navigate() {
     }
   }
   else if(state.view==='home') {
-    state.target='';if(saved)state.homeTimelineTab=saved.tab;state.timelineTab=state.homeTimelineTab||'';$('search').value=saved?.search||'';$('kind-filter').value=saved?.kind||'';
+    state.target='';if(saved)state.homeTimelineTab=saved.tab;state.timelineTab=state.homeTimelineTab||'';$('search').value=saved?.search||'';$('kind-filter').value=saved?.kind||'';setSearchDates(saved?.from,saved?.to);
     $('home-feed').append($('timeline-panel'));syncTabs();
     $('kind-filter').querySelector('option[value="text"]').disabled=false;
     if(saved)await restoreTimeline(saved,request);
@@ -167,7 +167,7 @@ async function navigate() {
   }
   else if(state.view==='user') {
     document.querySelector('#view-user .profile-feed').append($('timeline-panel'));$('timeline-panel').setAttribute('role','tabpanel');$('timeline-panel').removeAttribute('aria-label');
-    state.target=match[1].toLowerCase();state.offset=0;state.timelineTab=saved?.tab||'posts';$('search').value=saved?.search||'';$('kind-filter').value=saved?.kind||'';
+    state.target=match[1].toLowerCase();state.offset=0;state.timelineTab=saved?.tab||'posts';$('search').value=saved?.search||'';$('kind-filter').value=saved?.kind||'';setSearchDates(saved?.from,saved?.to);
     $('posts').replaceChildren();$('profile-header').replaceChildren();$('profile-top-name').textContent='@'+state.target;$('profile-top-count').textContent='正在读取档案…';
     await refreshUsers(state.target);if(request!==state.navRequest)return;renderProfile();syncTabs();if(saved)await restoreTimeline(saved,request);else await refreshPosts();
   }
@@ -322,6 +322,32 @@ function linkify(text,links=[],mentions={}){
  }
  return html+escape(text.slice(end));
 }
+// Same rules as the server: spaces separate terms, quotes keep a phrase.
+function searchTerms(query){
+ const terms=new Map();
+ for(const match of String(query||'').matchAll(/["“”]([^"“”]*)["“”]|(\S+)/gu)){
+  const term=(match[1]??match[2]).trim();if(term)terms.set(term.toLowerCase(),term);
+ }
+ return [...terms.values()];
+}
+let highlightQuery=null,highlightPattern=null;
+// Marks the current search in generated HTML, never inside tags or entities.
+function highlightSearch(html){
+ const query=state.focusPost?'':$('search').value;
+ if(query!==highlightQuery){
+  highlightQuery=query;
+  const terms=searchTerms(query).flatMap(term=>[term,term.replace(/^[@＠]+/,'')]).filter(Boolean).map(escape).sort((a,b)=>b.length-a.length);
+  highlightPattern=terms.length?new RegExp(`(${terms.map(term=>term.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('|')})|&(?:amp|lt|gt|quot|#39);`,'giu'):null;
+ }
+ if(!highlightPattern)return html;
+ return html.split(/(<[^>]*>)/).map((part,i)=>i%2?part:part.replace(highlightPattern,(whole,hit)=>hit?`<mark>${hit}</mark>`:whole)).join('');
+}
+function postTextHTML(text,post,className){
+ const html=highlightSearch(linkify(text,post.links,post.mentions)),long=text.length>260;
+ // A match below the fold of a long post would otherwise stay invisible.
+ const open=long&&html.replace(/<(?!mark>)[^>]*>/g,'').indexOf('<mark>')>150;
+ return `<div class="${className}${open?' expanded':''}">${html}</div>${long?`<button class="expand-text" type="button">${open?'收起全文':'展开全文'}</button>`:''}`;
+}
 let bookmarkRevision=0,bookmarkSession=0;
 const bookmarkOverrides=new Map(),bookmarkPending=new Set();
 function bookmarkButton(p){
@@ -442,13 +468,13 @@ function quoteHTML(p,depth=0){
  const q=p.quote;
  const source=`https://x.com/i/status/${encodeURIComponent(q.id)}`;
  const text=displayPostText(q);
- return `<div class="quote-card" data-quote-post="${escape(q.id)}" role="link" tabindex="0" aria-label="查看 @${escape(q.username)} 的引用推文"><div class="quote-content"><div class="quote-heading"><div class="quote-author">${avatar(q.username,'tiny-quote',q.avatar_url||userAvatar(q.username))}<strong>${escape(q.name||q.username)}</strong><a class="quote-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(q.username)} 的这条引用推文">@${escape(q.username)}</a><span>· ${escape(date(q.created_at))}</span></div></div><div class="post-text quote-text">${linkify(text,q.links,q.mentions)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(q)}${pollHTML(q)}${quoteHTML(q,depth+1)}</div></div>`;
+ return `<div class="quote-card" data-quote-post="${escape(q.id)}" role="link" tabindex="0" aria-label="查看 @${escape(q.username)} 的引用推文"><div class="quote-content"><div class="quote-heading"><div class="quote-author">${avatar(q.username,'tiny-quote',q.avatar_url||userAvatar(q.username))}<strong>${escape(q.name||q.username)}</strong><a class="quote-handle" href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(q.username)} 的这条引用推文">${highlightSearch('@'+escape(q.username))}</a><span>· ${escape(date(q.created_at))}</span></div></div>${postTextHTML(text,q,'post-text quote-text')}${mediaHTML(q)}${pollHTML(q)}${quoteHTML(q,depth+1)}</div></div>`;
 }
 function postHTML(p,options={}){
  const source=`https://x.com/i/status/${encodeURIComponent(p.id)}`,text=displayPostText(p);
  // A repost shows the original author; the account that reposted goes above.
  const r=p.repost,by=r||p,bySource=r?`https://x.com/i/status/${encodeURIComponent(r.id)}`:source;
- const authorLink=who=>{const name=escape(who.name||who.username);return who.archive_target?`<a href="${userURL(who.archive_target)}" aria-label="查看 @${escape(who.username)} 的归档">${name}</a>`:name;};
+ const authorLink=who=>{const name=who===r?highlightSearch(escape(who.name||who.username)):escape(who.name||who.username);return who.archive_target?`<a href="${userURL(who.archive_target)}" aria-label="查看 @${escape(who.username)} 的归档">${name}</a>`:name;};
  const author=authorLink(by);
  const reposted=r?`<div class="repost-line">${icon('repost')}<span><strong>${authorLink(p)}</strong> 转推了 · <a href="${source}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看这条转推">${escape(date(p.created_at))}</a></span></div>`:'';
  const role=options.threadRole||'',thread=!!role,classes=['post'];
@@ -458,7 +484,7 @@ function postHTML(p,options={}){
  const action=p.has_replies&&!thread?`<div class="reply-preview-actions"><button type="button" class="text-button" data-open-post="${escape(p.id)}">查看回复 <span aria-hidden="true">→</span></button></div>`:'';
  const relation=role==='reply'&&p.reply_to?`<div class="thread-reply-target">回复 <button type="button" class="text-button" data-thread-parent="${escape(p.reply_to)}" aria-label="定位被回复的推文">${p.reply_preview?.username?'@'+escape(p.reply_preview.username):'这条推文'}</button></div>`:'';
  const open=role==='current'?'':` data-open-post="${escape(p.id)}" tabindex="0" aria-label="查看 @${escape(p.username)} 的推文详情"`;
- return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}${reposted}<div class="post-body">${r?avatar(r.username,'post-avatar',r.avatar_url||userAvatar(r.username),r.archive_target):avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${bySource}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(by.username)} 的这条推文">@${escape(by.username)}</a><span class="timeline-date"> · ${escape(date(by.created_at))}</span></span></div>${excerptBadge(p)}${p.repost_id&&!r?'<span class="badge neutral">转推</span>':''}${bookmarkButton(p)}${postMenuButton(p)}</div>${relation}<div class="post-main"><div class="post-text">${linkify(text,p.links,p.mentions)}</div>${text.length>260?'<button class="expand-text" type="button">展开全文</button>':''}${mediaHTML(p)}${pollHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
+ return `<article class="${classes.join(' ')}" data-post-id="${escape(p.id)}"${open}>${thread?'':replyHTML(p)}${reposted}<div class="post-body">${r?avatar(r.username,'post-avatar',r.avatar_url||userAvatar(r.username),r.archive_target):avatar(p.username,'post-avatar',p.avatar_url||userAvatar(p.username),p.archive_target||p.username)}<div class="post-content"><div class="post-header"><div class="timeline-author"><strong>${author}</strong><span class="timeline-meta"><a class="timeline-handle" href="${bySource}" target="_blank" rel="noopener noreferrer" aria-label="在 X 查看 @${escape(by.username)} 的这条推文">${highlightSearch('@'+escape(by.username))}</a><span class="timeline-date"> · ${escape(date(by.created_at))}</span></span></div>${excerptBadge(p)}${p.repost_id&&!r?'<span class="badge neutral">转推</span>':''}${bookmarkButton(p)}${postMenuButton(p)}</div>${relation}<div class="post-main">${postTextHTML(text,p,'post-text')}${mediaHTML(p)}${pollHTML(p)}${quoteHTML(p)}${action}</div></div></div></article>`;
 }
 let timelinePrefetchTarget=null;
 const timelineObserver='IntersectionObserver' in window?new IntersectionObserver(entries=>{
@@ -484,6 +510,7 @@ function updateTimelineLoader(){
  $('load-status').textContent=state.postsLoading?(timelineLoadFlight?.replace?'正在刷新动态…':count?'正在加载更多…':'正在加载动态…'):state.postsError?'加载失败，已显示的内容已保留。':count?`已显示 ${number(count)} 条${state.total>=0?`，共 ${number(state.total)} 条`:''}${state.hasMore?'':' · 已全部加载'}`:'暂无归档内容';
  $('load-more').hidden=state.postsLoading||(!state.hasMore&&!state.postsError);
  $('load-more').textContent=state.postsError?'重试加载':'加载更多';
+ if(typeof syncTimelineNotice==='function')syncTimelineNotice();
  observeTimelineEnd();
 }
 // Bookmarks and excerpts are picked by hand, so they always include reposts.
@@ -493,10 +520,17 @@ function syncRepostFilter(){
  button.setAttribute('aria-pressed',String(!!state.hideReposts));
 }
 // Identifies the list a page was loaded for, so it is only reused for that list.
-function timelineQueryKey(){return JSON.stringify([state.focusPost||'',state.target,state.timelineTab,$('search').value,$('kind-filter').value,repostsHidden()]);}
+function timelineQueryKey(){return JSON.stringify([state.focusPost||'',state.target,state.timelineTab,$('search').value,$('kind-filter').value,repostsHidden(),$('date-from').value,$('date-to').value]);}
+// Whole days in the reader's own time zone, whichever end was filled in first.
+function searchDates(){
+ const [from,to]=[$('date-from').value,$('date-to').value],start=value=>new Date(value+'T00:00').getTime();
+ let [first,last]=from&&to&&from>to?[to,from]:[from,to];
+ if(last){const end=new Date(last+'T00:00');end.setDate(end.getDate()+1);last=end.getTime();}
+ return {since:first?start(first):0,until:last||0};
+}
 function updateTimelineEmpty(){
  $('post-empty').hidden=state.postIDs.size>0;
- const filtered=$('search').value||$('kind-filter').value||state.timelineTab==='media'||repostsHidden(),bookmarks=state.timelineTab==='bookmarks',excerpts=state.timelineTab==='excerpts';
+ const filtered=$('search').value||$('kind-filter').value||$('date-from').value||$('date-to').value||state.timelineTab==='media'||repostsHidden(),bookmarks=state.timelineTab==='bookmarks',excerpts=state.timelineTab==='excerpts';
  $('post-empty').querySelector('h3').textContent=filtered?'没有找到匹配的动态':bookmarks?'还没有收藏的推文':excerpts?'还没有摘录的推文':state.timelineTab==='following'?'暂无关注动态':state.timelineTab==='replies'?'还没有保存的回复':'还没有保存的推文';
  $('empty-text').textContent=filtered?(repostsHidden()?'当前已隐藏转推，可点击「隐藏转推」重新显示。':'')+'搜索也会匹配引用推文；媒体筛选包含引用中的图片和视频。':excerpts?'在「链接解析」中粘贴推文链接，点击「加入摘录」即可单独保存这条推文，不会采集该账号的其他推文。':bookmarks?(state.view==='user'?'点击推文右上角的书签即可收藏；引用推文可先点击打开详情再收藏。':'点击推文右上角的书签，即可保存到收藏。收藏不受账号首页显示开关影响。'):state.timelineTab==='following'?'前往账号主页点击「关注」。此处仅显示已关注且开启首页显示的账号已归档动态。':state.timelineTab==='replies'?'在监控账号设置中开启「包含回复」，采集后会显示该用户发出的回复。':state.view==='home'?'暂无可显示的动态。请先采集，或在「账号」中开启「在主时间线显示」。':'采集完成后，该用户的推文及引用内容会显示在这里。';
 }
@@ -504,6 +538,7 @@ async function refreshPosts({preserve=false}={}){
  if(!preserve&&typeof cancelTimelinePull==='function')cancelTimelinePull();
  cancelPostReads();
  if(typeof resetPostThread==='function')resetPostThread();
+ if(typeof beginReadingList==='function')beginReadingList();
  clearTimeout(searchTimer);timelineObserver?.disconnect();state.postRequest++;
  state.postsLoading=false;state.postsError=false;state.postsRefreshError=false;
  if(!preserve){
@@ -531,6 +566,7 @@ async function fetchMorePosts(flight){
  state.postsLoading=true;state.postsError=false;timelineObserver?.disconnect();updateTimelineLoader();
  const q=new URLSearchParams({q:$('search').value,target:state.target,kind:$('kind-filter').value,section:state.timelineTab,offset:String(flight.replace?0:state.offset),count:'0'});
  if(repostsHidden())q.set('reposts','0');
+ const {since,until}=searchDates();if(since>0)q.set('since',String(since));if(until>0)q.set('until',String(until));
  if(state.cursor&&!flight.replace){q.set('before',state.cursor);q.delete('offset');}
  try{
   const r=await api(state.focusPost?'/posts/'+encodeURIComponent(state.focusPost):'/posts?'+q);if(flight.background&&!flight.consumers.some(active=>active()))return;if(id!==state.postRequest||!state.authenticated||!['user','home'].includes(state.view))return;
@@ -545,7 +581,7 @@ async function fetchMorePosts(flight){
   $('posts').insertAdjacentHTML('beforeend',fresh.map(p=>postHTML(p,state.focusPost?{threadRole:'current'}:{})).join(''));
   state.offset+=r.items.length;state.cursor=r.next_cursor||'';state.hasMore=r.items.length>0&&(r.has_more??state.offset<r.total);
   if(!state.hasMore&&state.total<0)state.total=state.postIDs.size;
-  state.postsQuery=query;updateTimelineEmpty();return true;
+  state.postsQuery=query;updateTimelineEmpty();if(typeof placeReadMarker==='function')placeReadMarker();return true;
  }catch(err){
   if(isRequestAbort(err))return;
   if(id!==state.postRequest||!state.authenticated||!['user','home'].includes(state.view))return;
@@ -606,6 +642,18 @@ $('posts').addEventListener('click',event=>{
 });
 $('search').addEventListener('input',()=>{if(typeof cancelTimelinePull==='function')cancelTimelinePull();cancelPostReads();clearTimeout(searchTimer);state.postRequest++;state.hasMore=false;state.postsLoading=true;timelineObserver?.disconnect();updateTimelineLoader();searchTimer=setTimeout(()=>refreshPosts(),300);});
 $('kind-filter').addEventListener('change',()=>refreshPosts());
+function localDate(daysAgo=0){const d=new Date();d.setDate(d.getDate()-daysAgo);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
+function syncDateFilter(open=!$('date-range').hidden){
+ const active=!!($('date-from').value||$('date-to').value);
+ $('date-range').hidden=!open;$('date-clear').hidden=!active;
+ $('date-filter').classList.toggle('active',active);$('date-filter').setAttribute('aria-expanded',String(open));
+ $('date-filter').setAttribute('aria-label',active?'日期范围（已设置）':'日期范围');
+}
+function setSearchDates(from='',to=''){$('date-from').value=from;$('date-to').value=to;syncDateFilter(!!(from||to));}
+$('date-filter').addEventListener('click',()=>syncDateFilter($('date-range').hidden));
+for(const id of ['date-from','date-to'])$(id).addEventListener('change',()=>{syncDateFilter(true);void refreshPosts();});
+for(const button of document.querySelectorAll('[data-date-days]'))button.addEventListener('click',()=>{setSearchDates(localDate(Number(button.dataset.dateDays)-1),localDate());void refreshPosts();});
+$('date-clear').addEventListener('click',()=>{setSearchDates();void refreshPosts();});
 try{state.hideReposts=localStorage.getItem('xm-hide-reposts')==='1';}catch(_){/* Storage may be blocked; the choice then lasts for this visit. */}
 $('hide-reposts').addEventListener('click',()=>{
  state.hideReposts=!state.hideReposts;

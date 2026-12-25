@@ -100,18 +100,10 @@ func parseMarkCursor(list markedList, cursor string) (int64, string, error) {
 	return at, parts[2], nil
 }
 
-// Global bookmarks intentionally ignore monitor visibility. Account bookmarks
+// Global lists intentionally ignore monitor visibility. Account bookmarks
 // include archived roots and their quoted posts, without changing associations.
-func listBookmarkedPosts(ctx context.Context, db *database.DB, target, query, kind string, offset, limit int, before string, count bool) (PostList, error) {
-	return listMarkedPosts(ctx, db, bookmarkMarks, target, query, kind, offset, limit, before, count)
-}
-
-// Excerpts belong to no account, so the list is global only.
-func listExcerptPosts(ctx context.Context, db *database.DB, query, kind string, offset, limit int, before string, count bool) (PostList, error) {
-	return listMarkedPosts(ctx, db, excerptMarks, "", query, kind, offset, limit, before, count)
-}
-
-func listMarkedPosts(ctx context.Context, db *database.DB, list markedList, target, query, kind string, offset, limit int, before string, count bool) (PostList, error) {
+func listMarkedPosts(ctx context.Context, db *database.DB, list markedList, q timelineQuery) (PostList, error) {
+	target, offset, limit, before := q.Target, q.Offset, q.Limit, q.Before
 	result := PostList{Items: []PostView{}, Offset: offset, Limit: limit, Total: -1}
 	args := []any{}
 	from := " FROM " + list.table + " b JOIN posts p ON p.id=b.post_id"
@@ -132,10 +124,12 @@ func listMarkedPosts(ctx context.Context, db *database.DB, list markedList, targ
 		}
 		args = append(args, target)
 	}
-	filter, filterArgs := postFilterForDB(db, query, kind, false)
-	where += filter
-	args = append(args, filterArgs...)
-	if count {
+	filter, filterArgs := postFilterForDB(db, q.Query, q.Kind, false)
+	first, end := postDateBounds(q.Since, q.Until)
+	dates, dateArgs := postIDClause(db, "p.id", first, end)
+	where += filter + dates
+	args = append(append(args, filterArgs...), dateArgs...)
+	if q.Count {
 		if err := db.QueryRowContext(ctx, "SELECT COUNT(*)"+from+where, args...).Scan(&result.Total); err != nil {
 			return result, err
 		}

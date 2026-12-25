@@ -319,6 +319,7 @@ func (a *App) Handler() http.Handler {
 	mux.HandleFunc("POST /api/monitors/{username}/identity", a.updateMonitorIdentity)
 	mux.HandleFunc("GET /api/posts", readTimeout(postReadTimeout, a.posts))
 	mux.HandleFunc("POST /api/resolve", a.resolveMedia)
+	mux.HandleFunc("GET /api/posts/newer", readTimeout(postReadTimeout, a.newerPosts))
 	mux.HandleFunc("GET /api/posts/{post}", readTimeout(postReadTimeout, a.postDetail))
 	mux.HandleFunc("GET /api/posts/{post}/context", readTimeout(postReadTimeout, a.replyContext))
 	mux.HandleFunc("GET /api/posts/{post}/replies", readTimeout(postReadTimeout, a.postReplies))
@@ -1186,8 +1187,13 @@ func (a *App) posts(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "分页超出范围")
 		return
 	}
-	if len(q.Get("q")) > 500 {
-		problem(w, 400, "搜索内容过长")
+	if err := validateSearch(q.Get("q")); err != nil {
+		problem(w, 400, err.Error())
+		return
+	}
+	since, until, err := parseDateRange(q.Get("since"), q.Get("until"))
+	if err != nil {
+		problem(w, 400, err.Error())
 		return
 	}
 	switch q.Get("section") {
@@ -1218,13 +1224,33 @@ func (a *App) posts(w http.ResponseWriter, r *http.Request) {
 		problem(w, 400, "无效的分页游标")
 		return
 	}
-	v, err := listTimelinePage(r.Context(), a.store.DB, q.Get("target"), q.Get("q"), q.Get("kind"), q.Get("section"), offset, a.Config().TimelinePageSize, before, q.Get("count") != "0", q.Get("reposts") == "0")
+	v, err := listTimeline(r.Context(), a.store.DB, timelineQuery{
+		Target: q.Get("target"), Query: q.Get("q"), Kind: q.Get("kind"), Section: q.Get("section"),
+		Offset: offset, Limit: a.Config().TimelinePageSize, Before: before, Count: q.Get("count") != "0",
+		HideReposts: q.Get("reposts") == "0", Since: since, Until: until,
+	})
 	if err != nil {
 		problem(w, 500, "读取推文失败")
 		return
 	}
 	a.attachPostAvatars(r, &v)
 	respond(w, 200, v)
+}
+
+// newerPosts lets an open home page notice what was archived meanwhile.
+func (a *App) newerPosts(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	from, section := q.Get("from"), q.Get("section")
+	if !validPostID(from) || section != "" && section != "following" {
+		problem(w, 400, "无效的动态范围")
+		return
+	}
+	n, err := countPostsFrom(r.Context(), a.store.DB, timelineQuery{Section: section, HideReposts: q.Get("reposts") == "0"}, from)
+	if err != nil {
+		problem(w, 500, "读取新动态失败")
+		return
+	}
+	respond(w, 200, map[string]int{"count": n})
 }
 func (a *App) attachPostAvatars(r *http.Request, v *PostList) {
 	ids := []string{}

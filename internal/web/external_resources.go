@@ -459,8 +459,8 @@ func (a *App) externalTimeline(w http.ResponseWriter, r *http.Request, c apiCred
 		problem(w, 400, "section 必须为 posts、replies 或 media")
 		return
 	}
-	if len(q.Get("q")) > 500 {
-		problem(w, 400, "搜索内容过长")
+	if err := validateSearch(q.Get("q")); err != nil {
+		problem(w, 400, err.Error())
 		return
 	}
 	switch q.Get("kind") {
