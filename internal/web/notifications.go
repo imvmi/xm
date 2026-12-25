@@ -8,7 +8,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 	"time"
@@ -111,24 +110,24 @@ func (a *App) prepareNotifications(m Monitor) error {
 
 // Consume only the observed queue entries. A concurrent archive write may add
 // another entry before commit; deleting by these IDs leaves that work intact.
-func consumePendingNotifications(tx *database.Tx, target string) (int, error) {
+func consumePendingNotifications(tx *database.Tx, target string) ([]string, int, error) {
 	rows, err := tx.Query("SELECT post_id FROM notification_pending WHERE target=? ORDER BY post_id", target)
 	if err != nil {
-		return 0, err
+		return nil, 0, err
 	}
 	ids := []string{}
 	for rows.Next() {
 		var id string
 		if err = rows.Scan(&id); err != nil {
 			rows.Close()
-			return 0, err
+			return nil, 0, err
 		}
 		ids = append(ids, id)
 	}
 	err = rows.Err()
 	rows.Close()
 	if err != nil {
-		return 0, err
+		return nil, 0, err
 	}
 	count := 0
 	for start := 0; start < len(ids); start += 500 {
@@ -140,18 +139,18 @@ func consumePendingNotifications(tx *database.Tx, target string) (int, error) {
 		where := "target=? AND post_id IN (" + strings.TrimRight(strings.Repeat("?,", len(chunk)), ",") + ")"
 		res, err := tx.InsertIgnore("INSERT INTO notification_seen(target,post_id) SELECT target,post_id FROM notification_pending WHERE "+where, "target", args...)
 		if err != nil {
-			return 0, err
+			return nil, 0, err
 		}
 		n, err := res.RowsAffected()
 		if err != nil {
-			return 0, err
+			return nil, 0, err
 		}
 		count += int(n)
 		if _, err = tx.Exec("DELETE FROM notification_pending WHERE "+where, args...); err != nil {
-			return 0, err
+			return nil, 0, err
 		}
 	}
-	return count, nil
+	return ids, count, nil
 }
 
 func (a *App) recordNotifications(cfg archive.Config, m Monitor, success, cancelled bool, kind string, failures int) error {
@@ -161,7 +160,7 @@ func (a *App) recordNotifications(cfg archive.Config, m Monitor, success, cancel
 	}
 	defer tx.Rollback()
 	displayName := m.Username
-	eName := tx.QueryRow("SELECT current_username FROM target_identities WHERE target=?", m.Username).Scan(&displayName)
+	eName := tx.QueryRow("SELECT current_username,user_id FROM target_identities WHERE target=?", m.Username).Scan(&displayName, &m.UserID)
 	if eName != nil && !errors.Is(eName, sql.ErrNoRows) {
 		return eName
 	}
@@ -174,12 +173,16 @@ func (a *App) recordNotifications(cfg archive.Config, m Monitor, success, cancel
 	if err = tx.QueryRow("SELECT ready FROM notification_targets WHERE target=?", m.Username).Scan(&ready); err != nil {
 		return err
 	}
-	count, err := consumePendingNotifications(tx, m.Username)
+	newIDs, count, err := consumePendingNotifications(tx, m.Username)
 	if err != nil {
 		return err
 	}
 	if ready != 0 && count > 0 {
-		if err = enqueueNotification(tx, cfg.NotificationChannels, NotificationEvent{Type: "new_posts", Target: displayName, Title: "XM · @" + displayName + " 有新动态", Message: fmt.Sprintf("本轮新增归档 %d 条动态，请登录 XM 查看正文和媒体。", count), Count: count}); err != nil {
+		text, err := newPostsText(tx, newIDs, count)
+		if err != nil {
+			return err
+		}
+		if err = enqueueNotification(tx, cfg.NotificationChannels, NotificationEvent{Type: "new_posts", Target: displayName, Title: "XM · @" + displayName + " 有新动态", Message: text, Count: count}); err != nil {
 			return err
 		}
 	}
@@ -211,20 +214,25 @@ func (a *App) recordNotifications(cfg archive.Config, m Monitor, success, cancel
 		}
 	}
 	if !cancelled {
+		attention := notificationAttention(m, kind)
 		switch kind {
 		case "auth":
-			err = notificationIncident(tx, cfg, "cookie", "auth", "", "XM · Cookie 失效", "X 登录状态失效或受限，自动采集已暂停。请在连接设置中更新 Cookie。")
+			title, message := cookieNotificationText()
+			err = notificationIncident(tx, cfg, "cookie", "auth", "", "", title, message)
 		case "identity":
-			err = notificationIncident(tx, cfg, "identity:"+m.Username, "identity", displayName, "XM · 账号身份校验失败", "@"+displayName+" 的身份无法确认或与绑定用户 ID 不符，监控已暂停，未接受不匹配账号的推文。请检查采集记录。")
+			err = notificationIncident(tx, cfg, "identity:"+m.Username, "identity", attention.Code, displayName, "XM · "+attention.Label, "@"+displayName+" 的监控已暂停，未接受不匹配账号的推文。\n"+attention.Suggestion)
 		case "access":
-			err = notificationIncident(tx, cfg, "access:"+m.Username, "access", displayName, "XM · 账号无法访问", "@"+displayName+" 无法访问，可能是权限变化、账号不可用或未获准关注。该账号监控已暂停，请检查。")
+			err = notificationIncident(tx, cfg, "access:"+m.Username, "access", attention.Code, displayName, "XM · "+attention.Label, "@"+displayName+" 的监控已暂停。\n"+attention.Suggestion)
 		case "rate":
-			err = notificationIncident(tx, cfg, "rate", "rate", "", "XM · X 请求限流", "X 返回限流，采集已进入至少 15 分钟的冷却期。")
+			var until, now int64
+			if until, now, err = rateCooldown(tx); err == nil {
+				err = notificationIncident(tx, cfg, "rate", "rate", "", "", "XM · X 请求限流", rateNotificationText(until, now))
+			}
 		case "media":
-			err = notificationIncident(tx, cfg, "health:"+m.Username, "media_failed", displayName, "XM · 媒体保存失败", "@"+displayName+" 部分图片或视频尚未归档。请查看采集记录，检查网络、存储或文件限制；临时失败会在后续任务重试，永久失败需处理原因后修复。")
+			err = notificationIncident(tx, cfg, "health:"+m.Username, "media_failed", "", displayName, "XM · 媒体归档未完成", "@"+displayName+" 部分图片或视频尚未归档。请查看采集记录，检查网络、存储或文件限制；临时失败会在后续任务重试，永久失败需处理原因后修复。")
 		case "transient":
 			if failures >= 3 {
-				err = notificationIncident(tx, cfg, "health:"+m.Username, "collection_failed", displayName, "XM · 连续采集失败", fmt.Sprintf("@%s 已连续失败 %d 次。系统正在退避重试，请查看采集记录。", displayName, failures))
+				err = notificationIncident(tx, cfg, "health:"+m.Username, "collection_failed", "", displayName, "XM · 连续采集失败", collectionFailedText(displayName, failures, attention))
 			}
 		}
 		if err != nil {
@@ -244,18 +252,25 @@ func (a *App) recordNotifications(cfg archive.Config, m Monitor, success, cancel
 	a.notifier.Wake()
 	return nil
 }
-func notificationIncident(tx *database.Tx, cfg archive.Config, key, kind, target, title, message string) error {
+
+// notificationIncident merges repeats of an ongoing incident. A different reason,
+// such as an unexplained failure later confirmed as a suspension, is sent again.
+func notificationIncident(tx *database.Tx, cfg archive.Config, key, kind, reason, target, title, message string) error {
 	var old string
 	var at int64
 	err := tx.QueryRow("SELECT kind,last_notice FROM notification_incidents WHERE `key`=?", key).Scan(&old, &at)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return err
 	}
+	incident := kind
+	if reason != "" {
+		incident += ":" + reason
+	}
 	now := time.Now().Unix()
-	if old == kind && now-at < 6*3600 {
+	if old == incident && now-at < 6*3600 {
 		return nil
 	}
-	if _, err = tx.Exec(database.Upsert(tx.Dialect, "INSERT INTO notification_incidents VALUES(?,?,?)", []string{"key"}, []string{"kind", "last_notice"}), key, kind, now); err != nil {
+	if _, err = tx.Exec(database.Upsert(tx.Dialect, "INSERT INTO notification_incidents VALUES(?,?,?)", []string{"key"}, []string{"kind", "last_notice"}), key, incident, now); err != nil {
 		return err
 	}
 	return enqueueNotification(tx, cfg.NotificationChannels, NotificationEvent{Type: kind, Target: target, Title: title, Message: message})

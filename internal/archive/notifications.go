@@ -80,13 +80,13 @@ type NotificationEventType struct {
 // NotificationEventTypes lists every automatic notification in display order.
 // Test messages are always delivered and are not listed.
 var NotificationEventTypes = []NotificationEventType{
-	{"new_posts", "updates", "新动态", "监控账号有新归档的动态，每个账号每轮合并一条"},
+	{"new_posts", "updates", "新动态", "监控账号有新归档的动态，附正文摘要，每个账号每轮合并一条"},
 	{"username_changed", "alerts", "账号改名", "监控账号修改了用户名，归档继续使用原账号"},
 	{"auth", "alerts", "Cookie 失效", "X 登录状态失效或受限，自动采集已暂停"},
 	{"identity", "alerts", "身份校验失败", "账号身份无法确认或与绑定用户 ID 不符"},
-	{"access", "alerts", "账号无法访问", "权限变化、账号不可用或未获准关注"},
+	{"access", "alerts", "账号无法访问", "账号被冻结、设为保护、未找到或无权访问"},
 	{"rate", "alerts", "X 请求限流", "X 返回限流，采集进入冷却期"},
-	{"media_failed", "alerts", "媒体保存失败", "部分图片或视频尚未归档"},
+	{"media_failed", "alerts", "媒体归档未完成", "部分图片或视频尚未归档"},
 	{"collection_failed", "alerts", "连续采集失败", "同一账号连续失败 3 次及以上"},
 	{"recovered", "alerts", "采集恢复", "上述异常解除后恢复正常采集"},
 }
