@@ -23,9 +23,10 @@ const (
 
 // Used when the stored message does not explain a structured failure kind.
 var notificationFallbackMessage = map[string]string{
-	"auth":     "采集账号受限",
-	"access":   archive.AccountUnavailableMessage,
-	"identity": "账号身份",
+	"auth":       "采集账号受限",
+	"access":     archive.AccountUnavailableMessage,
+	"identity":   "账号身份",
+	"checkpoint": "请重置断点",
 }
 
 // notificationAttention returns the diagnosis shown on the account page, so an

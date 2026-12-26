@@ -370,6 +370,7 @@ MySQL 模式的备份需包含数据库一致性备份/云快照、本机数据�
 | Cookie 失效 | `auth` | 异常与恢复 |
 | 身份校验失败 | `identity` | 异常与恢复 |
 | 账号无法访问 | `access` | 异常与恢复 |
+| 采集断点失效 | `checkpoint` | 异常与恢复 |
 | X 请求限流 | `rate` | 异常与恢复 |
 | 媒体归档未完成 | `media_failed` | 异常与恢复 |
 | 连续采集失败 | `collection_failed` | 异常与恢复 |
@@ -391,6 +392,7 @@ Telegram 使用官方 HTTPS Bot API，不支持自定义网关。中国网络下
 - 新动态：每个账号每轮合并一条，包含新增归档条数和最新 3 条的正文摘要，每条最多 140 字。短链接只显示网站域名，转推标明原作者，没有文字的推文显示图片或视频数量，已删除的推文不列出。首次历史采集默认静默；已归档内容不会因重复轮询再次通知。引用内容随原推文保存，不另计为该账号的新动态。
 - Cookie 失效或登录受限：立即提醒，采集暂停。即使在失效后才新增或启用渠道，也会提醒当前登录问题。
 - 账号无法访问或身份校验失败：立即提醒，该账号监控暂停。标题和说明与账号页显示的原因一致，例如“账号已被冻结”“账号已设保护，当前无查看权限”；X 没有给出明确原因时显示“账号不可访问，原因未确认”。原因发生变化时会再次提醒。
+- 采集断点失效：立即提醒，该账号监控暂停。在账号的管理菜单中重置断点并重试，成功后重新开启自动采集；重置后再次失效会再次提醒。
 - X 限流：提醒进入冷却期及大约时长。
 - 媒体下载或上传失败：提醒检查下载与存储连接。
 - 普通采集错误：连续失败达到 3 次后提醒，能识别原因时一并说明。
@@ -412,7 +414,7 @@ Telegram 使用官方 HTTPS Bot API，不支持自定义网关。中国网络下
 {"id":"唯一事件ID","type":"new_posts","target":"alice","title":"XM · @alice 有新动态","message":"本轮新增归档 2 条动态：\n\n1. 今天发布新版本 [链接 example.com]\n\n2. 转推 @bob：正文摘要\n\n请登录 XM 查看全文和媒体。","count":2,"created_at":1792230000}
 ```
 
-事件类型包括 `new_posts`、`auth`、`access`、`rate`、`collection_failed`、`media_failed`、`recovered`、`test`。HTTP 2xx 表示成功；可选 `Authorization: Bearer …`，`X-XM-Event-ID` 可供接收端去重。禁止跟随重定向；此接口不是企业微信或飞书机器人的专用格式。
+事件类型包括 `new_posts`、`auth`、`identity`、`username_changed`、`access`、`checkpoint`、`rate`、`collection_failed`、`media_failed`、`recovered`、`test`。HTTP 2xx 表示成功；可选 `Authorization: Bearer …`，`X-XM-Event-ID` 可供接收端去重。禁止跟随重定向；此接口不是企业微信或飞书机器人的专用格式。
 
 通知 Token、完整 Webhook URL 及认证信息保存在数据库 `notification_channels` 中，管理 API 不回显；发送记录保存通知内容（含正文摘要）与经过处理的错误信息。实际 Telegram 可达性及会话权限需要使用自己的机器人发送测试消息确认；自动测试使用模拟传输和本机接收端，不联系真实机器人。
 
