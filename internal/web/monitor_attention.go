@@ -35,6 +35,9 @@ func monitorAttention(m Monitor) *MonitorAttention {
 		// The timeline itself was read, so storage or download errors that mention
 		// access or availability say nothing about the account.
 		code, label, suggestion = "media", "媒体归档未完成", "正文已保留；请查看媒体错误和网络状态，后续任务会重试可恢复的媒体。"
+	case strings.Contains(msg, "请重置断点"):
+		// Checked before identity: a checkpoint can also name a mismatched identity.
+		code, label, suggestion = "checkpoint", "采集断点需要重置", "在管理菜单中重置断点并重试；已归档内容会保留。重试成功后，请重新开启自动采集。"
 	case strings.HasPrefix(msg, archive.AccountSuspendedMessage):
 		code, label, suggestion = "suspended", "账号已被冻结", "X 已返回明确冻结标记；待账号解冻后，可重新检查并尝试采集。也可取消监控，仅保留归档。"
 	case strings.HasPrefix(msg, archive.AccountNotFoundMessage), strings.HasPrefix(msg, archive.AccountLookupMissingMessage):
@@ -56,8 +59,6 @@ func monitorAttention(m Monitor) *MonitorAttention {
 		code, label, suggestion = "identity_unresolved", "账号状态未确认", "未取得可验证的账号资料，无法判断冻结、删除或改名。可重新检查并尝试采集，或在 X 核实；旧记录不会自动推断为已删除。"
 	case strings.Contains(msg, "身份"), strings.Contains(msg, "用户 ID"):
 		code, label, suggestion = "identity", "账号身份需核对", "使用“更新账号身份”核对当前用户名；系统不会将其他数字用户 ID 的内容混入原归档。"
-	case strings.Contains(msg, "请重置断点"):
-		code, label, suggestion = "checkpoint", "采集断点需要重置", "在管理菜单中重置断点并重试；已归档内容会保留。"
 	case strings.Contains(msg, "不可用"), strings.Contains(msg, "拒绝访问"), strings.Contains(msg, "无权访问"):
 		code, label, suggestion = "unavailable", "账号不可访问，原因未确认", "当前记录不足以区分冻结、改名或权限问题；可更新账号身份，或在 X 核实后重试。"
 	case m.LastStatus == "interrupted":

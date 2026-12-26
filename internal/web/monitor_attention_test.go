@@ -24,6 +24,7 @@ func TestMonitorAttention(t *testing.T) {
 		{"未能确认目标用户 ID，未保存推文", "failed", "identity_unresolved"},
 		{"采集中账号身份发生变化，已停止采集", "failed", "identity"},
 		{"无法继续，请重置断点", "failed", "checkpoint"},
+		{"分页断点与目标身份不符，已暂停；请重置断点后重试", "failed", "checkpoint"},
 		{"下载失败", "media_failed", "media"},
 		{"远程存储拒绝访问，连接不可用", "media_failed", "media"},
 		{"X 要求重新登录或人工验证，请在浏览器处理后重新导入 Cookie", "failed", "auth"},

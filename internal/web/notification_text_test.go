@@ -24,6 +24,8 @@ func TestNotificationReasonMatchesAccountPage(t *testing.T) {
 		{"identity", "", "未能确认目标用户 ID，未保存推文", "identity_unresolved", "identity", 1},
 		{"auth", "", "采集账号受限或需要人工验证，请在浏览器处理", "auth", "auth", 1},
 		{"auth", "", "X 要求重新登录或人工验证，请在浏览器处理后重新导入 Cookie", "auth", "auth", 1},
+		{"checkpoint", "", "X 分页断点失效或未能应用，已暂停以避免重复读取；请重置断点后重试", "checkpoint", "checkpoint", 1},
+		{"checkpoint", "", "分页断点与目标身份不符，已暂停；请重置断点后重试", "checkpoint", "checkpoint", 1},
 		{"transient", "", "未找到 X 用户数据，可能无权访问或页面响应结构已变化", "unavailable", "collection_failed", 3},
 	} {
 		t.Run(tc.message, func(t *testing.T) {
@@ -131,5 +133,35 @@ func TestNewPostsExcerpts(t *testing.T) {
 		"1. 转推 @bob：shared", "2. first line [链接 example.com]", "3. 回复：[1 张图片，1 个视频]")
 	if got != want {
 		t.Fatalf("got %q\nwant %q", got, want)
+	}
+}
+
+func TestCheckpointNotificationAfterResetAndRecovery(t *testing.T) {
+	a := testApp(t)
+	notificationFixture(t, a)
+	seedMonitor(t, a, "alice")
+	b := login(t, a)
+	failing := true
+	a.scheduler.collect = func(context.Context, archive.Config, archive.Cookies, string, archive.TargetIdentity, int, bool, func(archive.Page) error) (archive.Collection, error) {
+		if failing {
+			return archive.Collection{}, &archive.Failure{Kind: "checkpoint", Message: "请重置断点"}
+		}
+		return archive.Collection{HistoryComplete: true}, nil
+	}
+	reset := func() {
+		t.Helper()
+		ok(t, b.request("POST", "/api/monitors/alice/reset-progress", nil, "http://localhost", true), 200)
+	}
+	runCollection(t, a)
+	reset()
+	runCollection(t, a)
+	if all := events(t, a); len(all) != 2 || all[1].Type != "checkpoint" {
+		t.Fatal("repeat failure after a reset was not reported", all)
+	}
+	failing = false
+	reset()
+	runCollection(t, a)
+	if all := events(t, a); len(all) != 3 || all[2].Type != "recovered" {
+		t.Fatal("recovery was not reported", all)
 	}
 }

@@ -223,6 +223,8 @@ func (a *App) recordNotifications(cfg archive.Config, m Monitor, success, cancel
 			err = notificationIncident(tx, cfg, "identity:"+m.Username, "identity", attention.Code, displayName, "XM · "+attention.Label, "@"+displayName+" 的监控已暂停，未接受不匹配账号的推文。\n"+attention.Suggestion)
 		case "access":
 			err = notificationIncident(tx, cfg, "access:"+m.Username, "access", attention.Code, displayName, "XM · "+attention.Label, "@"+displayName+" 的监控已暂停。\n"+attention.Suggestion)
+		case "checkpoint":
+			err = notificationIncident(tx, cfg, "checkpoint:"+m.Username, "checkpoint", "", displayName, "XM · "+attention.Label, "@"+displayName+" 的监控已暂停。\n"+attention.Suggestion)
 		case "rate":
 			var until, now int64
 			if until, now, err = rateCooldown(tx); err == nil {
@@ -239,7 +241,7 @@ func (a *App) recordNotifications(cfg archive.Config, m Monitor, success, cancel
 			return err
 		}
 		if success {
-			for _, key := range []string{"cookie", "rate", "access:" + m.Username, "health:" + m.Username, "identity:" + m.Username} {
+			for _, key := range []string{"cookie", "rate", "access:" + m.Username, "health:" + m.Username, "identity:" + m.Username, "checkpoint:" + m.Username} {
 				if err = notificationRecovery(tx, cfg, key, displayName); err != nil {
 					return err
 				}

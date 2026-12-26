@@ -1133,6 +1133,11 @@ func (a *App) resetProgress(w http.ResponseWriter, r *http.Request) {
 		_, err = tx.Exec("UPDATE monitors SET requested=1,last_error='',catchup_scroll_budget=0 WHERE username=?", target)
 	}
 	if err == nil {
+		// The user handled this alert. If the retry fails too, tell them again
+		// instead of merging it, but keep the incident so recovery is reported.
+		_, err = tx.Exec("UPDATE notification_incidents SET last_notice=0 WHERE `key`=?", "checkpoint:"+target)
+	}
+	if err == nil {
 		_, err = enqueueCollectionJob(tx, target, "manual", collectionModeBackfill, "重置断点后重试")
 	}
 	if err == nil {

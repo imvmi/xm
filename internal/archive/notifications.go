@@ -85,6 +85,7 @@ var NotificationEventTypes = []NotificationEventType{
 	{"auth", "alerts", "Cookie 失效", "X 登录状态失效或受限，自动采集已暂停"},
 	{"identity", "alerts", "身份校验失败", "账号身份无法确认或与绑定用户 ID 不符"},
 	{"access", "alerts", "账号无法访问", "账号被冻结、设为保护、未找到或无权访问"},
+	{"checkpoint", "alerts", "采集断点失效", "断点无法继续使用，账号监控已暂停，需要重置断点"},
 	{"rate", "alerts", "X 请求限流", "X 返回限流，采集进入冷却期"},
 	{"media_failed", "alerts", "媒体归档未完成", "部分图片或视频尚未归档"},
 	{"collection_failed", "alerts", "连续采集失败", "同一账号连续失败 3 次及以上"},
